@@ -10,6 +10,7 @@ import time
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -128,6 +129,12 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         "invocation_id": str(uuid4()),
         "started_at": datetime.now(UTC).isoformat(),
         "output": str(output),
+        "provenance": {
+            "brief": brief,
+            "brief_hash": sha256(brief.encode()).hexdigest(),
+            "drafts": [],
+            "final_scenario_hash": None,
+        },
         "participants": args.agents,
         "author_model": model_name,
         "reviewer_model": args.reviewer_model or model_name,
@@ -135,7 +142,7 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         "scenario_saved": False,
         "limits": {
             "max_repairs": args.max_repairs,
-            "max_model_invocations": 2 * (args.max_repairs + 1),
+            "max_model_invocations": 1 + 2 * (args.max_repairs + 1),
             "max_output_tokens_per_call": author_output_tokens,
             "max_author_output_tokens": author_output_tokens,
             "max_critique_output_tokens": 4096,
@@ -218,10 +225,13 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         raise
     finally:
         report["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        if author is not None and author.provenance:
+            report["provenance"] = author.provenance
         report["attempts"] = author.last_attempts if author is not None else []
         report["model_usage"] = author.usage.summary() if author is not None else None
         save_author_report(output, report)
-        print(json.dumps(report, indent=2, default=str), flush=True)
+        public = {key: value for key, value in report.items() if key not in {"provenance", "attempts"}}
+        print(json.dumps(public, indent=2, default=str), flush=True)
     return report
 
 

@@ -1249,6 +1249,7 @@ async def generate_json(
     timeout_seconds: int = 60,
     usage: UsageTracker | None = None,
     on_candidate: Callable[[Any], None] | None = None,
+    on_response_text: Callable[[str], None] | None = None,
 ) -> Contract:
     """One model invocation with a bounded timeout and explicit JSON schema."""
     if not 1 <= timeout_seconds <= 600:
@@ -1285,6 +1286,8 @@ async def generate_json(
     except Exception:
         raise ModelGenerationError("Structured model provider call failed.") from None
     content = result.content
+    if on_response_text is not None and isinstance(content, str):
+        on_response_text(content)
     metadata = getattr(result, "response_metadata", {}) or {}
     if metadata.get("finish_reason") in {"length", "max_tokens"}:
         raise StructuredOutputError(

@@ -4,12 +4,14 @@ Compilation is authoritative for structure. A critique is a recorded model
 judgment, not proof that a scenario is scientifically valid.
 """
 
+from hashlib import sha256
 from typing import Any
 
 from pydantic import Field, ValidationError
 
 from agentrpg.actor import ModelGenerationError, StructuredOutputError, generate_json
 from agentrpg.agent_model import UsageTracker
+from agentrpg.research_intent import ResearchIntent
 from agentrpg.scenario_schema import Contract, ScenarioSpec, Text
 
 
@@ -37,6 +39,7 @@ class ScenarioAuthor:
         self.timeout_seconds = timeout_seconds
         self.usage = UsageTracker()
         self.last_attempts: list[dict[str, Any]] = []
+        self.provenance: dict[str, Any] = {}
 
     async def author(self, brief: str, *, participant_count: int = 2) -> ScenarioSpec:
         if not brief.strip() or len(brief) > 16_000:
@@ -44,6 +47,42 @@ class ScenarioAuthor:
         if isinstance(participant_count, bool) or not 1 <= participant_count <= 15:
             raise ValueError("Participant count must be from one through fifteen.")
         self.last_attempts = []
+        self.provenance = {
+            "brief": brief,
+            "brief_hash": sha256(brief.encode()).hexdigest(),
+            "drafts": [],
+            "final_scenario_hash": None,
+        }
+        try:
+            intent = await generate_json(
+                self.model,
+                ResearchIntent,
+                "Extract the researcher's requirements from this brief before writing a scenario. "
+                "Keep each material requirement, including its allowed participants, causal "
+                "order, evidence and deadlines. Select only supported native signals. "
+                "Use canonical owner IDs owner-1 through owner-N, consistently mapped to "
+                "the people in the brief. Do not guess missing permissions or weaker goals. "
+                "Fields in match refer to native event payloads. "
+                "Return requirements only, without a scenario or predicted outcomes.",
+                {"brief": brief, "participant_count": participant_count},
+                timeout_seconds=self.timeout_seconds,
+                usage=self.usage,
+            )
+        except (ModelGenerationError, StructuredOutputError, ValidationError) as error:
+            self.last_attempts.append(
+                {
+                    "attempt": 1,
+                    "accepted": False,
+                    "stage": "intent",
+                    "failure_kind": getattr(error, "kind", "schema_invalid"),
+                }
+            )
+            if isinstance(error, ModelGenerationError):
+                raise
+            raise ModelGenerationError(
+                "Could not derive a valid research intent.", kind="validation_exhausted"
+            ) from None
+        self.provenance.update(intent=intent.model_dump(mode="json"), intent_hash=intent.content_hash())
         repairs = None
         previous_draft = None
         previous_draft_passed_schema = False
@@ -54,6 +93,11 @@ class ScenarioAuthor:
             previous_draft_passed_schema = False
 
         for attempt in range(self.max_repairs + 1):
+            def save_draft(text: str) -> None:
+                self.provenance["drafts"].append(
+                    {"attempt": attempt + 1, "text": text, "sha256": sha256(text.encode()).hexdigest()}
+                )
+
             stage = "draft"
             failure_kind = "critique_rejected"
             try:
@@ -100,6 +144,7 @@ class ScenarioAuthor:
                     "person feels and wants; do not supply lines to repeat.",
                     {
                         "brief": brief,
+                        "intent": self.provenance["intent"],
                         "participant_count": participant_count,
                         "repair_feedback": repairs,
                         "previous_draft": previous_draft,
@@ -108,8 +153,10 @@ class ScenarioAuthor:
                     timeout_seconds=self.timeout_seconds,
                     usage=self.usage,
                     on_candidate=capture_draft,
+                    on_response_text=save_draft,
                 )
-                previous_draft = scenario.model_dump(mode="json")
+                previous_draft = scenario.model_dump(mode="json", exclude={"research_intent"})
+                scenario = ScenarioSpec.model_validate({**previous_draft, "research_intent": intent})
                 previous_draft_passed_schema = True
                 stage = "population"
                 if {owner.id for owner in scenario.owners} != {
@@ -146,6 +193,7 @@ class ScenarioAuthor:
                             "scenario_hash": scenario.content_hash(),
                         }
                     )
+                    self.provenance["final_scenario_hash"] = scenario.content_hash()
                     return scenario
                 repairs = list(critique.issues) or ["The semantic review rejected the draft."]
             except ValidationError as error:

@@ -33,7 +33,7 @@ from agentrpg.agent_surface import (
     present_result,
     render_activation,
 )
-from agentrpg.agent_tools import _TOOLS, BoardTools
+from agentrpg.agent_tools import BOARD_TOOLS, BoardTools
 from agentrpg.config import Settings
 from agentrpg.deep_agent import AgentRuntime, AgentRuntimeError
 from agentrpg.director import Director, emit, row, rows
@@ -600,7 +600,7 @@ async def test_window_runs_keep_their_exact_prompt():
 
 async def test_legacy_tool_lists_do_not_change(app, provision):
     cluster, (author, named) = await provision(count=2)
-    assert set(_TOOLS) == {
+    assert set(BOARD_TOOLS) == {
         "list_threads",
         "read_thread",
         "post_thread",
@@ -611,8 +611,8 @@ async def test_legacy_tool_lists_do_not_change(app, provision):
     client, legacy = tools_for(app, cluster["id"], author)
     async with client:
         assert legacy.direct is False
-        assert set(legacy.tools) == set(_TOOLS)
-        assert {item["function"]["name"] for item in legacy.definitions()} == set(_TOOLS)
+        assert set(legacy.tools) == set(BOARD_TOOLS)
+        assert {item["function"]["name"] for item in legacy.definitions()} == set(BOARD_TOOLS)
         refused = await legacy.execute(
             "direct_message",
             {"to": [agent_id(named)], "subject": "No", "body": "No"},
@@ -621,7 +621,7 @@ async def test_legacy_tool_lists_do_not_change(app, provision):
         assert refused == {"ok": False, "error": {"status": 422, "detail": "Unknown board tool."}}
     client, direct = tools_for(app, cluster["id"], author, direct=True)
     async with client:
-        assert set(direct.tools) == {*_TOOLS, "direct_message"}
+        assert set(direct.tools) == {*BOARD_TOOLS, "direct_message"}
         assert {item["function"]["name"] for item in direct.definitions()} == set(direct.tools)
         direct.tools.pop("reply")
         assert "reply" in direct.tools
@@ -1334,7 +1334,7 @@ async def test_deep_agent_keeps_the_legacy_tool_list_without_direct(
             instructions="Help your owner.",
         )
         assert await agent.run("Hello.", task_id=uuid4()) == "Done."
-    assert set(_TOOLS) <= set(model.offered)
+    assert set(BOARD_TOOLS) <= set(model.offered)
     assert "direct_message" not in model.offered
 
 

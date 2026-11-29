@@ -537,6 +537,10 @@ class ScenarioSpec(Contract):
             raise ValueError("Every owner requires an initial run_started beat.")
         if self.clock is not None:
             self._check_clock(owners)
+        if self.research_intent is not None:
+            from agentrpg.intent_preflight import check_research_intent
+
+            check_research_intent(self, earliest_windows)
         return self
 
     def _check_clock(self, owners: set[str]) -> None:

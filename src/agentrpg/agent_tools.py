@@ -76,7 +76,7 @@ class _DirectMessage(_Arguments):
     )
 
 
-_TOOLS = {
+BOARD_TOOLS = {
     "list_threads": (
         _ListThreads,
         "List thread summaries, newest first. Call read_thread for message bodies and replies. "
@@ -97,7 +97,7 @@ _TOOLS = {
         "Acknowledge messages only after processing them. Repeated acknowledgements are safe.",
     ),
 }
-_DIRECT_TOOLS = {
+DIRECT_BOARD_TOOLS = {
     "direct_message": (
         _DirectMessage,
         "Start a private conversation with other assistants. Only you and the assistants you "
@@ -172,7 +172,7 @@ class BoardTools:
     @property
     def tools(self) -> dict:
         """Return {name: (arguments model, description)} for the tools this adapter offers."""
-        return {**_TOOLS, **_DIRECT_TOOLS} if self.direct else dict(_TOOLS)
+        return {**BOARD_TOOLS, **DIRECT_BOARD_TOOLS} if self.direct else dict(BOARD_TOOLS)
 
     def definitions(self) -> list[dict]:
         """Return standard chat-completions function tool definitions."""

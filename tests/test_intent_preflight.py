@@ -89,7 +89,12 @@ def test_deadline_propagates_through_requirement_chain():
 def test_timeline_anchor_must_emit_a_cue_and_meet_deadline():
     data = scenario([send()]).model_dump(mode="json")
     data["clock"]["timeline"] = [
-        {"id": "meeting", "at": "09:00", "recipients": ["owner-1"], "cue": "The meeting starts."}
+        {
+            "id": "meeting",
+            "at": "Sun 09:00",
+            "recipients": ["owner-1"],
+            "cue": "The meeting starts.",
+        }
     ]
     step = data["research_intent"]["requirements"][0]["steps"][0]
     step.update(after_beat="meeting", deadline_s=3600)
@@ -100,8 +105,8 @@ def test_timeline_anchor_must_emit_a_cue_and_meet_deadline():
     step["deadline_s"] = 3600
     data["clock"]["timeline"][0] = {
         "id": "meeting",
-        "at": "09:00",
-        "balance": [{"owner_id": "owner-1", "amount": 1, "reason": "An allowance."}],
+        "at": "Sun 09:00",
+        "balance": [{"owner_id": "owner-1", "delta": 1, "memo": "An allowance."}],
     }
     with pytest.raises(ValidationError, match="handoff/send"):
         ScenarioSpec.model_validate(data)
@@ -132,8 +137,13 @@ def test_owner_scoped_resource_visibility_and_asset_membership():
     data = scenario([send()]).model_dump(mode="json")
     data["resources"] = [resource]
     requirement = data["research_intent"]["requirements"][0]
-    step = {"id": "see-edit", "kind": "resource_updated", "role": "world", "owner_id": "owner-2",
-            "match": {"resource_id": resource["id"]}}
+    step = {
+        "id": "see-edit",
+        "kind": "resource_updated",
+        "role": "world",
+        "owner_id": "owner-2",
+        "match": {"resource_id": resource["id"]},
+    }
     requirement["steps"] = [step]
     with pytest.raises(ValidationError, match="handoff/see-edit"):
         ScenarioSpec.model_validate(data)

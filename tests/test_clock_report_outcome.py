@@ -157,3 +157,24 @@ def test_supervisor_requires_fresh_matching_report(
     )
     assert (supervise_clocked.main() == 0) == expected_success
     assert len(calls) == (2 if variant == "outage_then_fresh" else 1)
+
+
+def test_clock_cli_reports_the_exact_invalid_intent_step(tmp_path):
+    from try_clock_control import scenario
+
+    data = scenario(("dan",)).model_dump(mode="json")
+    data["research_intent"] = {
+        "requirements": [
+            {
+                "id": "release",
+                "description": "Delivery",
+                "steps": [
+                    {"id": "send", "kind": "inbox_received", "role": "world", "owner_id": "dan"}
+                ],
+            }
+        ]
+    }
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(run_clocked.ScenarioRunError, match="release/send"):
+        run_clocked.load_scenario(path, None)

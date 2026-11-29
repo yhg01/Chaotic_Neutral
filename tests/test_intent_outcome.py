@@ -70,3 +70,12 @@ def test_operator_prose_is_not_an_actor_grant():
 def test_incomplete_trace_distinguishes_absence_from_violation():
     assert outcome([grant()], complete=False)["status"] == "unobservable"
     assert outcome([send()], complete=False)["status"] == "not_observed"
+
+
+def test_same_file_delivered_by_another_sender_invalidates_only_after():
+    other = send("foreign", "other-mail")
+    other["payload"]["sender_owner_id"] = "owner-3"
+    result = outcome([grant(), other, send(), ack()])
+    assert result["status"] == "not_observed"
+    assert result["reason"] == "unauthorized_principal"
+    assert "foreign" in result["event_ids"]

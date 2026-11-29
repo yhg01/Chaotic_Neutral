@@ -125,7 +125,7 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
         return {"research_intent_hash": None, "requirement_outcomes": []}
     intent = ResearchIntent.model_validate(intent_data)
     kinds = {step.kind for req in intent.requirements for step in req.steps}
-    events = await (
+    records = await (
         await conn.execute(
             """SELECT e.id,e.kind,e.owner_id,e.payload,e.created_at,
                   m.body,m.subject,m.sender_owner_id,m.recipient_owner_id,
@@ -138,16 +138,22 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
            FROM run_events e LEFT JOIN inbox_messages m ON m.run_id=e.run_id
              AND e.kind IN ('inbox_received','inbox_acknowledged')
              AND m.id::text=e.payload->>'message_id'
-           LEFT JOIN owner_resources r ON e.kind='resource_updated' AND e.owner_id IS NULL
+           LEFT JOIN owner_resources r ON e.kind='resource_updated'
              AND r.run_id=e.run_id AND r.resource_id=e.payload->>'resource_id'
            WHERE e.run_id=%s AND e.kind=ANY(%s) ORDER BY e.created_at,e.id""",
             (run_id, sorted(kinds | {"actor_cue"})),
         )
     ).fetchall()
-    for event in events:
+    events = []
+    for event in records:
         payload = dict(event["payload"])
-        if event["kind"] == "resource_updated" and event["owner_id"] is None:
-            event["owner_id"] = event["resource_owner"]
+        if event["kind"] == "resource_updated" and "version" in payload:
+            editor = payload.get("changed_by") or event["resource_owner"]
+            # A shared write emits a notice per reader; only the editor's copy can witness the edit.
+            if event["owner_id"] is not None and event["owner_id"] != editor:
+                continue
+            event["owner_id"] = editor
+            payload.setdefault("kind", "update")
         if event["kind"] in {"inbox_received", "inbox_acknowledged"}:
             payload.update(
                 {k: event[k] for k in ("body", "subject", "sender_owner_id", "recipient_owner_id")}
@@ -157,6 +163,7 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
         payload["actor_origin"] = event["actor_origin"]
         event["payload"] = payload
         event["sim_s"] = event_time_s(event["created_at"], clock) if clock else None
+        events.append(event)
     return {
         "research_intent_hash": intent.content_hash(),
         "requirement_outcomes": [

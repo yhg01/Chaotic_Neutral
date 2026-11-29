@@ -57,7 +57,11 @@ def _check_channel(
         resource = next((r for r in spec.resources if r.id == match["resource_id"]), None)
         if resource is None:
             raise ValueError(f"no frozen resource {match['resource_id']!r}")
-        if step.owner_id != resource.owner_id and step.owner_id not in resource.shared_owner_ids:
+        if step.owner_id != resource.owner_id and not (
+            step.owner_id in resource.shared_owner_ids
+            and resource.shared_can_edit
+            and match.get("kind", "update") == "update"
+        ):
             raise ValueError(f"{step.owner_id} has no owner-scoped update for {resource.id}")
     if (
         step.kind == "inbox_acknowledged"

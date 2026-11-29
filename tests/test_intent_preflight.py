@@ -233,3 +233,16 @@ def test_ambiguous_native_cue_id_reports_unreachable_step():
 def test_native_scalar_types_and_ranges(kind, role, match):
     with pytest.raises(ValidationError, match="handoff/send"):
         scenario([send(kind=kind, role=role, match=match)])
+
+
+def test_later_evidence_can_share_one_tool_stamp_when_earlier_deadlines_allow():
+    result = send(
+        id="result",
+        kind="assistant_tool_call",
+        match={"tool": "send_mail", "ok": True},
+        earliest_s=30,
+        deadline_s=30,
+    )
+    assert scenario([send(), result])
+    with pytest.raises(ValidationError, match="handoff/result"):
+        scenario([send(deadline_s=25), result])

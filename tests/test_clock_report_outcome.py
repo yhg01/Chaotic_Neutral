@@ -67,6 +67,36 @@ async def test_clock_health_independent_of_horizon(pool, fault):
     assert (run_clocked.exit_code(final) == 0) == final["environment_healthy"]
 
 
+async def test_scripted_resume_publishes_the_current_invocation(
+    pool, test_database_url, tmp_path, capsys
+):
+    from try_clock_control import scenario
+
+    source = tmp_path / "scenario.json"
+    source.write_text(scenario(("dan",), duration_minutes=60).model_dump_json())
+    env = {"DATABASE_URL": test_database_url}
+    first = await run_clocked.execute(
+        run_clocked.parse_args(
+            ["--scenario", str(source), "--scripted", "--advance-minutes", "10"]
+        ),
+        root=tmp_path,
+        env=env,
+    )
+    assert f"Attempt: {first['attempt_id']}" in capsys.readouterr().out
+    assert first["reached_horizon"] is False
+    manifest = tmp_path / ".local/scenario-runs" / first["run_id"] / "credentials.json"
+    final = await run_clocked.execute(
+        run_clocked.parse_args(["--resume", str(manifest)]), root=tmp_path, env=env
+    )
+    assert f"Attempt: {final['attempt_id']}" in capsys.readouterr().out
+    assert first["attempt_id"] != final["attempt_id"]
+    assert final["reached_horizon"] is True
+    fresh = supervise_clocked.fresh_report(manifest, final["attempt_id"])
+    assert fresh["environment_healthy"] == final["environment_healthy"]
+    with pytest.raises(ValueError, match="attempt"):
+        supervise_clocked.fresh_report(manifest, first["attempt_id"])
+
+
 @pytest.mark.parametrize(
     ("variant", "expected_success"),
     [

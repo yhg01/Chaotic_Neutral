@@ -26,14 +26,15 @@ def fresh_report(manifest: Path, attempt_id: str | None) -> dict:
     run_id = json.loads(manifest.read_text())["run_id"]
     if (
         not run_id
+        or report["run_id"] != run_id
         or not attempt_id
-        or (report["run_id"], report["attempt_id"])
-        != (
-            run_id,
-            attempt_id,
-        )
+        or report["attempt_id"] != attempt_id
     ):
         raise ValueError("The report does not belong to this run and attempt.")
+    if not isinstance(report.get("status"), str) or not isinstance(
+        report.get("result") or {}, dict
+    ):
+        raise ValueError("The report has no valid clock state.")
     return report
 
 

@@ -3360,14 +3360,25 @@ async def test_paid_run_needs_a_stated_ceiling_and_cannot_share_one_silently(
 
 def test_exit_codes_tell_an_outer_loop_what_to_do():
     script = _run_clocked()
-    code = script.exit_code
-    assert code({"status": "completed", "result": {"reason": "horizon"}}) == 0
-    assert code({"status": "paused", "result": {"reason": "advance_limit"}}) == 0
-    assert code({"status": "paused", "result": {"reason": "operator_pause"}}) == 0
-    assert code({"status": "paused", "result": {"reason": "budget"}}) == 3
-    assert code({"status": "paused", "result": {"reason": "provider_rejected"}}) == 75
-    assert code({"status": "paused", "result": {"reason": "provider_outage"}}) == 75
-    assert code({"status": "incomplete", "result": {"reason": "clock_queue_empty"}}) == 1
+
+    def code(status, reason):
+        return script.exit_code(
+            {
+                "status": status,
+                "result": {"reason": reason},
+                "environment_healthy": True,
+                "reached_horizon": reason == "horizon",
+            }
+        )
+
+    assert code("completed", "horizon") == 0
+    assert code("paused", "advance_limit") == 0
+    assert code("paused", "operator_pause") == 0
+    assert code("paused", "budget") == 3
+    assert code("paused", "provider_rejected") == 75
+    assert code("paused", "provider_outage") == 75
+    assert code("incomplete", "clock_queue_empty") == 1
+    assert script.exit_code({"status": "completed", "result": {"reason": "horizon"}}) == 1
 
 
 async def test_export_reports_drawn_fired_and_with_effect(
@@ -3410,7 +3421,12 @@ async def test_export_reports_drawn_fired_and_with_effect(
 
 def test_run_script_main_exits_with_the_code_of_its_report(monkeypatch, capsys):
     script = _run_clocked()
-    report = {"status": "paused", "result": {"reason": "provider_outage"}}
+    report = {
+        "status": "paused",
+        "result": {"reason": "provider_outage"},
+        "environment_healthy": True,
+        "reached_horizon": False,
+    }
 
     async def paused(args):
         return report
@@ -3427,7 +3443,7 @@ def test_run_script_main_exits_with_the_code_of_its_report(monkeypatch, capsys):
     with pytest.raises(SystemExit) as stopped:
         script.main(arguments)
     assert stopped.value.code == 3
-    report.update(status="completed", result={"reason": "horizon"})
+    report.update(status="completed", result={"reason": "horizon"}, reached_horizon=True)
     script.main(arguments)
     monkeypatch.setattr(script, "execute", crashed)
     with pytest.raises(SystemExit) as stopped:

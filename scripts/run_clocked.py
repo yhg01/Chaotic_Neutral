@@ -700,10 +700,10 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
 def exit_code(report: dict) -> int:
     """What an outer loop should do next. See the module text."""
     reason = (report.get("result") or {}).get("reason")
-    if not report["environment_healthy"]:
+    if report.get("environment_healthy") is not True:
         return 1
     if report["status"] == "completed":
-        return 0 if report["reached_horizon"] else 1
+        return 0 if report.get("reached_horizon") is True else 1
     if report["status"] == "paused":
         if reason == "budget":
             return EXIT_BUDGET

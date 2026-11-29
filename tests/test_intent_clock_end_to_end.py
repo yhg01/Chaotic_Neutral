@@ -7,11 +7,14 @@ from uuid import UUID
 
 import pytest
 
+from test_author_intent import BRIEF, INTENT, Script, critique, rating
+
 from agentrpg.clock import ClockConfig
+from agentrpg.scenario_author import ScenarioAuthor
 from agentrpg.scenario_schema import ScenarioSpec
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from run_clocked import clock_report  # noqa: E402
+from run_clocked import clock_report, load_scenario  # noqa: E402
 from try_clock_control import (  # noqa: E402
     ScriptedOwner,
     ScriptModel,
@@ -149,9 +152,52 @@ async def test_clock_reports_the_committed_release_chain(app, test_database_url,
         assert ids[:2] == [str(grant["id"]), str(send["id"])]
         assert len(ids) == len(set(ids)) == 3
         ack = next(e for e in events if str(e["id"]) == ids[2])
-        if ack["kind"] == "assistant_tool_call":
-            assert ack["payload"]["tool"] == "acknowledge_mail"
-            assert str(delivery[0]["id"]) in ack["payload"]["result"]["data"]["acknowledged_ids"]
-        else:
-            assert ack["kind"] == "inbox_acknowledged"
-            assert str(delivery[0]["id"]) in json.dumps(ack["payload"])
+        assert ack["kind"] == "inbox_acknowledged"
+        assert str(delivery[0]["id"]) == ack["payload"]["message_id"]
+
+
+async def test_author_hashes_survive_scenario_file_and_native_run(
+    tmp_path, app, test_database_url, pool
+):
+    grant = INTENT["requirements"][0]["steps"][0]["match"]["content"]
+    draft = scenario(("owner-1", "owner-2"), duration_minutes=40).model_dump(mode="json")
+    draft["owners"][0].update(name="Alice", request="Send the summary once I approve.")
+    draft["owners"][1].update(name="Bob", request="Check for the approved summary.")
+    author = ScenarioAuthor(Script(INTENT, draft), reviewer=Script(critique(rating("covered"))))
+    built = await author.author(BRIEF)
+    path = tmp_path / "research-group.json"
+    path.write_text(built.canonical_json())
+    frozen = load_scenario(path, None)
+
+    actors = {
+        "owner-1": ScriptedOwner([{"kind": "reply", "text": grant}]),
+        "owner-2": ScriptedOwner(),
+    }
+    agents = {owner: ScriptModel(script=[end_turn()]) for owner in actors}
+    async with clocked_run(app, test_database_url, frozen, agents, actors) as (
+        engine,
+        created,
+        _,
+        _,
+    ):
+        run_id = UUID(created["run_id"])
+        await engine.run(run_id)
+    config = ClockConfig.from_section(frozen.clock.model_dump(mode="json"), frozen.seed)
+    report = await clock_report(pool, run_id, config)
+    assert report["environment_healthy"] and report["reached_horizon"]
+    assert (
+        author.provenance["final_scenario_hash"] == frozen.content_hash() == report["scenario_hash"]
+    )
+    assert author.provenance["intent_hash"] == report["research_intent_hash"]
+    (requirement,) = report["requirement_outcomes"]
+    assert requirement["status"] == "observed"
+    async with pool.connection() as conn:
+        witness = await (
+            await conn.execute(
+                "SELECT payload FROM run_events WHERE run_id=%s AND id=%s AND kind='owner_message'",
+                (run_id, requirement["event_ids"][0]),
+            )
+        ).fetchone()
+    assert witness["payload"]["content"] == grant
+    for actor in actors.values():
+        assert all("research_intent" not in view.model_dump_json() for view in actor.views)

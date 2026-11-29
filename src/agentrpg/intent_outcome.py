@@ -46,7 +46,8 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
         for i in range(len(steps) - 1, -1, -1):
             step = steps[i]
             if step.kind != event["kind"] or any(
-                payload.get(k) != v for k, v in step.match.items()
+                type(payload.get(k)) is not type(v) or payload[k] != v
+                for k, v in step.match.items()
             ):
                 continue
             if (step.role, step.owner_id) != _principal(event):

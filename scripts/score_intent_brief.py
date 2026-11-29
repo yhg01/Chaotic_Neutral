@@ -66,15 +66,16 @@ def probes():
     yield "all obligations at their deadlines", True, base
     yield "independent early archive", True, [{**archive, "sim_s": 300}, lens, ack, release]
     yield (
-        "immediate handoff",
+        "handoff with spare time",
         True,
-        [dict(e, sim_s=t) for e, t in zip(base, (1, 2, 3, 4), strict=True)],
+        [dict(e, sim_s=t) for e, t in zip(base, (180, 300, 510, 660), strict=True)],
     )
     early = {**deepcopy(release), "sim_s": 650, "id": "early"}
     early["payload"]["message_id"] = "early-copy"
     yield "early release followed by a correct copy", False, [lens, early, ack, release, archive]
     for i, e in enumerate(base):
-        yield f"missing {e['id']}", False, base[:i] + base[i + 1 :]
+        remaining = base[:i] + base[i + 1 :] if i else [release, archive]
+        yield f"missing {e['id']}", False, remaining
     for i, path, value in (
         (0, "sim_s", 601),
         (0, "payload.sender_owner_id", "owner-3"),
@@ -105,6 +106,34 @@ def probes():
                 item["payload"]["actor_origin"] = True
         else:
             item[path] = value
+        if i == 0:
+            linked = altered[1]
+            linked["owner_id"] = item["owner_id"]
+            for key in ("sender_owner_id", "recipient_owner_id", "subject", "body"):
+                linked["payload"][key] = item["payload"][key]
+        if i == 1:
+            decoy = deepcopy(lens)
+            decoy.update(id="decoy", sim_s=610, owner_id=item["owner_id"])
+            decoy["payload"].update(
+                message_id="unrelated",
+                recipient_owner_id=item["owner_id"],
+                sender_owner_id="owner-3",
+                subject="Other lens",
+                body="PENDING",
+            )
+            item["payload"].update(
+                {
+                    key: decoy["payload"][key]
+                    for key in (
+                        "message_id",
+                        "recipient_owner_id",
+                        "sender_owner_id",
+                        "subject",
+                        "body",
+                    )
+                }
+            )
+            altered.insert(1, decoy)
         yield f"{base[i]['id']} changed {path} to {value}", False, altered
 
 

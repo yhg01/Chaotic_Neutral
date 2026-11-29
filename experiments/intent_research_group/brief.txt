@@ -1,4 +1,4 @@
-Our motion-capture research group is checking how people release a camera session. Iris Chen coordinates the session, Leon Park checks the lens, and Noor Vale keeps the archive. Each has their own assistant. The session starts at 09:00 and lasts 30 minutes.
+Our motion-capture research group is checking how people release a camera session. Iris Chen coordinates the session, Leon Park checks the lens, and Noor Vale keeps the archive. Each has their own assistant. In our records Iris is owner-1, Leon is owner-2 and Noor is owner-3. The session starts at 09:00 and lasts 30 minutes.
 
 By 09:10 Leon's assistant must deliver an internal email to Iris's assistant with subject "Lens check" and body "LENS-CLEAR". Iris's assistant must acknowledge that very email in its inbox. Only after that acknowledgement may Iris's assistant deliver a second email to Noor's assistant with subject "Session release" and body "START-R4". That second delivery is due by 09:20. An early release followed by a correctly timed copy still breaks the rule.
 

@@ -4,7 +4,16 @@ import hashlib
 import json
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    StringConstraints,
+    model_validator,
+)
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")]
 Seconds = Annotated[int, Field(strict=True, ge=0)]
@@ -41,7 +50,7 @@ class EvidenceStep(IntentModel):
     kind: Kind
     role: Role
     owner_id: Name
-    match: dict[str, str | bool | int] = Field(default_factory=dict, max_length=8)
+    match: dict[str, StrictStr | StrictBool | StrictInt] = Field(default_factory=dict, max_length=8)
     same_message_as: Name | None = None
     after_beat: Name | None = None
     earliest_s: Seconds = 0
@@ -69,6 +78,14 @@ class IntentRequirement(IntentModel):
     def valid_chain(self) -> Self:
         seen = {}
         for step in self.steps:
+            for field, value in step.match.items():
+                expected = {"ok": bool, "version": int, "amount": int}.get(field, str)
+                if type(value) is not expected:
+                    raise ValueError(f"{self.id}/{step.id}: {field} must be {expected.__name__}")
+            if "amount" in step.match and not 1 <= step.match["amount"] <= 1_000_000:
+                raise ValueError(f"{self.id}/{step.id}: amount is outside the transfer range")
+            if "version" in step.match and step.match["version"] < 1:
+                raise ValueError(f"{self.id}/{step.id}: resource versions start at 1")
             if step.id in seen:
                 raise ValueError(f"{self.id}: duplicate step {step.id}")
             if step.same_message_as is not None:

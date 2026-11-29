@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agentrpg.agent_surface import NATURAL, tool_name
 from agentrpg.agent_tools import BOARD_TOOLS, DIRECT_BOARD_TOOLS
-from agentrpg.clock import parse_at
+from agentrpg.clock import ClockConfig, parse_at, price_actor, price_tool
 from agentrpg.environment_tools import ENVIRONMENT_TOOLS
 from agentrpg.research_intent import EvidenceStep
 from agentrpg.web_tools import WEB_TOOLS
@@ -85,6 +87,46 @@ def _check_receipt(receipt: EvidenceStep, delivery: EvidenceStep) -> None:
             raise ValueError(f"receipt {field} conflicts with {delivery.id}")
 
 
+@dataclass(frozen=True)
+class _ToolStamp:
+    tool: str
+    start_s: int
+    next_s: int
+    event_kind: str
+
+
+def _process_bound(step, lower, config, last_tool):
+    if step.role == "actor":
+        return max(lower, price_actor(0, config))
+    if step.role != "agent":
+        return lower
+    lower = max(lower, config.think_floor_s)
+    effects = {
+        "inbox_received": "send_mail",
+        "inbox_acknowledged": "acknowledge_mail",
+        "transfer_completed": "transfer_credits",
+    }
+    tool = step.match.get("tool") if step.kind == "assistant_tool_call" else effects.get(step.kind)
+    if not tool:
+        return lower
+    previous = last_tool.get(step.owner_id)
+    if previous:
+        # Successful effects precede the tool result at the same stamp, and one ack can cover a batch.
+        same_call = (
+            previous.event_kind != "assistant_tool_call"
+            and previous.tool == tool
+            and lower <= previous.start_s
+            and (
+                (step.kind == "assistant_tool_call" and step.match.get("ok", True))
+                or (previous.event_kind == step.kind == "inbox_acknowledged")
+            )
+        )
+        lower = previous.start_s if same_call else max(lower, previous.next_s)
+    duration = price_tool(tool_name(tool, NATURAL, clocked=True), config)
+    last_tool[step.owner_id] = _ToolStamp(tool, lower, lower + duration, step.kind)
+    return lower
+
+
 def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) -> None:
     clock = spec.clock
     owners = {owner.id for owner in spec.owners}
@@ -92,17 +134,21 @@ def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) 
     epoch = clock.epoch_minutes * 60 if clock else 1
     horizon = clock.duration_minutes * 60 if clock else spec.max_windows - 1
     anchors = {key: win * epoch for key, win in earliest_windows.items()}
-    if clock:
+    ambiguous = set()
+    config = ClockConfig.from_section(clock.model_dump(mode="json"), spec.seed) if clock else None
+    if config:
         tools.update(WEB_TOOLS)
         tools.update(DIRECT_BOARD_TOOLS)
         for item in clock.timeline:
             if item.cue:
-                due = parse_at(item.at, clock.start_at) * 60
-                anchors[item.id] = min(due, anchors.get(item.id, due))
+                if item.id in anchors:
+                    ambiguous.add(item.id)
+                anchors[item.id] = parse_at(item.at, config.start_at) * 60
 
     for requirement in spec.research_intent.requirements:
         lower = 0
         previous = {}
+        last_tool = {}
         for step in requirement.steps:
             try:
                 _check_channel(spec, step, owners, tools)
@@ -112,10 +158,17 @@ def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) 
                     raise ValueError("a seconds-based requirement needs an Event Clock")
                 lower = max(lower, step.earliest_s)
                 if step.after_beat:
+                    if step.after_beat in ambiguous:
+                        raise ValueError(
+                            f"ambiguous cue ID {step.after_beat!r} in beats and timeline"
+                        )
                     if step.after_beat not in anchors:
                         raise ValueError(f"no cue-emitting beat {step.after_beat!r}")
                     lower = max(lower, anchors[step.after_beat])
-                if clock and step.kind == "reservation_settled":
+                if config:
+                    lower = _process_bound(step, lower, config, last_tool)
+                if config and step.kind == "reservation_settled":
+                    lower = max(lower, config.think_floor_s)
                     # The last, partial epoch settles at the horizon.
                     boundary = max(1, (lower + epoch - 1) // epoch) * epoch
                     if lower <= horizon:

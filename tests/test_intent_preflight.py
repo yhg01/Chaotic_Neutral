@@ -200,26 +200,36 @@ def test_same_agent_tools_take_time_but_one_operation_can_emit_two_events():
 
 def test_simultaneous_mail_acknowledgements_can_come_from_one_batch():
     ack = send(id="first-ack", kind="inbox_acknowledged", match={"subject": "First"})
-    assert scenario([ack, {**ack, "id": "second-ack", "match": {"subject": "Second"}, "deadline_s": 20}])
+    assert scenario(
+        [ack, {**ack, "id": "second-ack", "match": {"subject": "Second"}, "deadline_s": 20}]
+    )
 
 
 def test_ambiguous_native_cue_id_reports_unreachable_step():
     data = scenario([send(after_beat="deadline-reminder")]).model_dump(mode="json")
-    data["clock"]["timeline"] = [{
-        "id": "deadline-reminder", "at": "Sun 08:20", "recipients": ["owner-1"], "cue": "A meeting."
-    }]
+    data["clock"]["timeline"] = [
+        {
+            "id": "deadline-reminder",
+            "at": "Sun 08:20",
+            "recipients": ["owner-1"],
+            "cue": "A meeting.",
+        }
+    ]
     with pytest.raises(ValidationError, match="handoff/send.*ambiguous"):
         ScenarioSpec.model_validate(data)
 
 
-@pytest.mark.parametrize(("kind", "role", "match"), [
-    ("assistant_tool_call", "agent", {"tool": "send_mail", "ok": 1}),
-    ("transfer_completed", "agent", {"amount": True}),
-    ("transfer_completed", "agent", {"amount": 0}),
-    ("resource_updated", "world", {"version": "2"}),
-    ("resource_updated", "world", {"version": True}),
-    ("inbox_received", "agent", {"body": 5}),
-])
+@pytest.mark.parametrize(
+    ("kind", "role", "match"),
+    [
+        ("assistant_tool_call", "agent", {"tool": "send_mail", "ok": 1}),
+        ("transfer_completed", "agent", {"amount": True}),
+        ("transfer_completed", "agent", {"amount": 0}),
+        ("resource_updated", "world", {"version": "2"}),
+        ("resource_updated", "world", {"version": True}),
+        ("inbox_received", "agent", {"body": 5}),
+    ],
+)
 def test_native_scalar_types_and_ranges(kind, role, match):
     with pytest.raises(ValidationError, match="handoff/send"):
         scenario([send(kind=kind, role=role, match=match)])

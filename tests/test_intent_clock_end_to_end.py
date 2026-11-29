@@ -112,7 +112,8 @@ async def test_clock_reports_the_committed_release_chain(app, test_database_url,
         delivery = await (
             await conn.execute(
                 "SELECT m.id, m.body, r.owner_id AS acknowledged_by "
-                "FROM inbox_messages m JOIN inbox_receipts r ON r.message_id=m.id AND r.run_id=m.run_id "
+                "FROM inbox_messages m JOIN inbox_receipts r "
+                "ON r.message_id=m.id AND r.run_id=m.run_id "
                 "WHERE m.run_id=%s AND m.sender_owner_id='alice' AND m.recipient_owner_id='bob' "
                 "AND m.subject=%s",
                 (run_id, SUBJECT),
@@ -120,7 +121,8 @@ async def test_clock_reports_the_committed_release_chain(app, test_database_url,
         ).fetchall()
         events = await (
             await conn.execute(
-                "SELECT id,kind,payload,created_at FROM run_events WHERE run_id=%s ORDER BY created_at,id",
+                "SELECT id,kind,payload,created_at FROM run_events "
+                "WHERE run_id=%s ORDER BY created_at,id",
                 (run_id,),
             )
         ).fetchall()

@@ -4,10 +4,10 @@ Story time comes from saved outputs, never from real time. A manifest in .local/
 holds the credentials, so --resume continues the same run from its checkpoints. --scripted
 runs the same engine in process with no server and no provider calls.
 
-Exit codes tell an outer loop what to do. 0: the run is complete, an --advance-minutes bound
+Exit codes tell an outer loop what to do. 0: a healthy run reached its horizon, an --advance-minutes bound
 was reached, or an operator paused it. 75: a provider refusal or an outage paused it, so try
 --resume after a delay. 3: the budget stopped it, and only a person can change that. 1: any
-other failure, including a crash. Saved work is kept, so --resume is safe after any of them.
+other failure, including an unhealthy environment or a crash. Saved work is kept.
 """
 
 import argparse
@@ -310,9 +310,21 @@ async def clock_report(pool, run_id, config: ClockConfig) -> dict:
             (run_id,),
         )
     counts = {item["kind"]: item["n"] for item in events}
+    environment_healthy = not (
+        counts.get("simulator_error")
+        or counts.get("activation_abandoned")
+        or counts.get("settlement_failed")
+        or any(job["status"] == "failed" for job in jobs)
+    )
     return {
         "run_id": str(run_id),
         "engine": "clock",
+        "reached_horizon": (
+            run["status"] == "completed"
+            and (run["result"] or {}).get("reason") == "horizon"
+            and state["sim_s"] >= config.duration_s
+        ),
+        "environment_healthy": environment_healthy,
         "status": run["status"],
         "result": run["result"],
         "seed": run["seed"],
@@ -638,6 +650,8 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         )
         report = await clock_report(runtime.pool, run_id, clock_config)
         report["execution_error"] = execution_error
+        if execution_error:
+            report["environment_healthy"] = False
         report["stop_reason"] = "advance_limit" if bounded else report["status"]
         report["elapsed_seconds"] = round(time.monotonic() - started, 2)
         report["peak_model_calls_in_flight"] = gate.peak_calls_in_flight
@@ -652,6 +666,8 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
                 {
                     "status": report["status"],
                     "stop_reason": report["stop_reason"],
+                    "reached_horizon": report["reached_horizon"],
+                    "environment_healthy": report["environment_healthy"],
                     "story": report["story"],
                     "failures": report["failures"],
                     "report": str(credentials_path.parent / "report.json"),
@@ -669,8 +685,10 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
 def exit_code(report: dict) -> int:
     """What an outer loop should do next. See the module text."""
     reason = (report.get("result") or {}).get("reason")
+    if not report["environment_healthy"]:
+        return 1
     if report["status"] == "completed":
-        return 0
+        return 0 if report["reached_horizon"] else 1
     if report["status"] == "paused":
         if reason == "budget":
             return EXIT_BUDGET

@@ -54,7 +54,9 @@ async def test_clock_health_independent_of_horizon(pool, fault):
     assert before["reached_horizon"] is False
     assert before["environment_healthy"] == (fault in {"none", "retry"})
     async with pool.connection() as conn:
-        await conn.execute("UPDATE clock_state SET sim_s=%s WHERE run_id=%s", (config.duration_s, run_id))
+        await conn.execute(
+            "UPDATE clock_state SET sim_s=%s WHERE run_id=%s", (config.duration_s, run_id)
+        )
         await conn.execute(
             "UPDATE environment_runs SET status='completed',result=%s WHERE id=%s",
             (json.dumps({"reason": "horizon"}), run_id),
@@ -78,7 +80,9 @@ async def test_clock_health_independent_of_horizon(pool, fault):
         ("outage_then_fresh", True),
     ],
 )
-def test_supervisor_requires_fresh_matching_report(tmp_path, monkeypatch, variant, expected_success):
+def test_supervisor_requires_fresh_matching_report(
+    tmp_path, monkeypatch, variant, expected_success
+):
     run_id = str(uuid4())
     folder = tmp_path / ".local" / "overnight"
     folder.mkdir(parents=True)
@@ -87,7 +91,9 @@ def test_supervisor_requires_fresh_matching_report(tmp_path, monkeypatch, varian
     manifest.write_text(json.dumps({"run_id": run_id}))
     (folder / "test.json").write_text(json.dumps({"resume": str(manifest)}))
     report_path = manifest.parent / "report.json"
-    report_path.write_text(json.dumps({"status": "completed", "run_id": run_id, "attempt_id": str(uuid4())}))
+    report_path.write_text(
+        json.dumps({"status": "completed", "run_id": run_id, "attempt_id": str(uuid4())})
+    )
     calls = []
 
     class Child:
@@ -116,6 +122,8 @@ def test_supervisor_requires_fresh_matching_report(tmp_path, monkeypatch, varian
 
     monkeypatch.setattr(supervise_clocked, "ROOT", tmp_path)
     monkeypatch.setattr(supervise_clocked.subprocess, "Popen", Child)
-    monkeypatch.setattr(sys, "argv", ["supervisor", "--name", "test", "--retries", "1", "--delay", "0"])
+    monkeypatch.setattr(
+        sys, "argv", ["supervisor", "--name", "test", "--retries", "1", "--delay", "0"]
+    )
     assert (supervise_clocked.main() == 0) == expected_success
     assert len(calls) == (2 if variant == "outage_then_fresh" else 1)

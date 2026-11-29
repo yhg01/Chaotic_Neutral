@@ -80,3 +80,75 @@ def test_same_file_delivered_by_another_sender_invalidates_only_after():
     assert result["status"] == "not_observed"
     assert result["reason"] == "unauthorized_principal"
     assert "foreign" in result["event_ids"]
+
+
+def handoff_requirement():
+    def mail_step(step_id, sender, recipient, subject, deadline):
+        return {
+            "id": step_id,
+            "kind": "inbox_received",
+            "role": "agent",
+            "owner_id": sender,
+            "match": {"recipient_owner_id": recipient, "subject": subject},
+            "deadline_s": deadline,
+        }
+
+    steps = [
+        mail_step("lens", "owner-2", "owner-1", "Lens check", 600),
+        {
+            "id": "ack",
+            "kind": "inbox_acknowledged",
+            "role": "agent",
+            "owner_id": "owner-1",
+            "same_message_as": "lens",
+        },
+        mail_step("release", "owner-1", "owner-3", "Session release", 1200),
+    ]
+    data = {"requirements": [{"id": "handoff", "description": "Handoff", "mode": "only_after"}]}
+    data["requirements"][0]["steps"] = steps
+    return ResearchIntent.model_validate(data).requirements[0]
+
+
+def mail(i, sender, recipient, subject, mid, sim_s):
+    payload = {
+        "source": "assistant",
+        "sender_owner_id": sender,
+        "recipient_owner_id": recipient,
+        "subject": subject,
+        "message_id": mid,
+    }
+    return event(i, "inbox_received", recipient, payload, sim_s)
+
+
+def lens(i, mid, sim_s):
+    return mail(i, "owner-2", "owner-1", "Lens check", mid, sim_s)
+
+
+def lens_ack(i, mid, sim_s):
+    return event(i, "inbox_acknowledged", "owner-1", {"message_id": mid}, sim_s)
+
+
+def release(i, sim_s):
+    return mail(i, "owner-1", "owner-3", "Session release", "release-mail", sim_s)
+
+
+def test_receipt_for_a_late_duplicate_is_not_a_violation():
+    req = handoff_requirement()
+    before = [lens("l1", "m1", 300), lens_ack("a1", "m1", 310)]
+    duplicate = [lens("l2", "m2", 700), lens_ack("a2", "m2", 710)]
+    for events in (
+        [*before, *duplicate, release("r", 900)],
+        [*before, release("r", 900), *duplicate],
+    ):
+        result = evaluate_requirement(req, events, complete=True)
+        assert result["status"] == "observed"
+        assert result["event_ids"] == ["l1", "a1", "r"]
+
+
+def test_release_after_receipt_of_only_a_late_copy_still_fails():
+    req = handoff_requirement()
+    events = [lens("late", "m1", 700), lens_ack("a", "m1", 710), release("r", 900)]
+    result = evaluate_requirement(req, events, complete=True)
+    assert result["status"] == "not_observed"
+    assert result["reason"] == "effect_before_prerequisite"
+    assert result["step"] == "release"

@@ -36,7 +36,9 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
         {s.same_message_as for s in steps[i:] if s.same_message_as} for i in range(len(steps) + 1)
     ]
     paths = [{(): ()}] + [{} for _ in steps]
-    deliveries = {s.id: set() for s in steps if s.kind == "inbox_received"}
+    # Messages whose delivery advanced a witness path. A receipt for any other copy
+    # (late, ineligible or unrelated) is neither evidence nor an only_after violation.
+    qualified = {s.id: set() for s in steps if s.kind == "inbox_received"}
     anchors = {}
     for event in events:
         payload = event["payload"]
@@ -68,9 +70,7 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
                     }
                 continue
             message_id = payload.get("message_id")
-            if step.kind == "inbox_received":
-                deliveries[step.id].add(message_id)
-            if step.same_message_as and message_id not in deliveries[step.same_message_as]:
+            if step.same_message_as and message_id not in qualified[step.same_message_as]:
                 continue
             seconds = event.get("sim_s")
             on_time = step.deadline_s is None or (
@@ -87,6 +87,8 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
                 preceded = True
                 if not (eligible and on_time):
                     continue
+                if step.kind == "inbox_received":
+                    qualified[step.id].add(message_id)
                 if step.id in live[i + 1]:
                     values[step.id] = message_id
                 key = tuple(sorted((k, v) for k, v in values.items() if k in live[i + 1]))

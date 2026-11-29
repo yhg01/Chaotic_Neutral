@@ -18,7 +18,8 @@ from agentrpg.scenario_schema import ScenarioSpec
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "experiments/intent_research_group"
 ARTIFACTS = ROOT / ".local/intent-brief-probe-v1"
-STEPS = ("extract", "review-x", "review-y")
+FIXED_STEPS = ("extract", "review-x", "review-y")
+STEPS = (*FIXED_STEPS, "review-author")
 MODEL = "openai/gpt-4.1"
 
 
@@ -35,7 +36,7 @@ class RecordedInput:
         return AIMessage(content=json.dumps(next(self.replies)))
 
 
-def controls(step):
+def controls(step, artifacts=ARTIFACTS):
     brief = (FIXTURES / "brief.txt").read_text().strip()
     reference = ResearchIntent.model_validate_json(
         (FIXTURES / "reference-intent.json").read_bytes()
@@ -44,13 +45,18 @@ def controls(step):
     if step == "review-x":
         requirements = [r for r in requirements if r["id"] != "archive"]
     intent = ResearchIntent(requirements=requirements)
+    if step == "review-author":
+        path = artifacts / "extract" / "reply.json"
+        if not path.is_file():
+            raise ValueError("Prepare review-author only after the actual extraction is saved.")
+        intent = ResearchIntent.model_validate_json(path.read_bytes())
     draft = json.loads((FIXTURES / "draft.json").read_bytes())
     ScenarioSpec.model_validate({**draft, "research_intent": intent})
     return brief, intent, draft
 
 
-async def packet(step):
-    brief, intent, draft = controls(step)
+async def packet(step, artifacts=ARTIFACTS):
+    brief, intent, draft = controls(step, artifacts)
     author = RecordedInput(intent.model_dump(mode="json"), draft)
     critic = RecordedInput(
         {
@@ -138,7 +144,7 @@ def request_for(step, payload):
 
 def prepare(step, out):
     gate = approval_gate()
-    payload = asyncio.run(packet(step))
+    payload = asyncio.run(packet(step, out))
     request = request_for(step, payload)
     folder = out / step
     saved = folder / "request-payload.json"
@@ -155,5 +161,5 @@ if __name__ == "__main__":
     parser.add_argument("--step", choices=STEPS)
     parser.add_argument("--out", type=Path, default=ARTIFACTS)
     args = parser.parse_args()
-    for step in (args.step,) if args.step else STEPS:
+    for step in (args.step,) if args.step else FIXED_STEPS:
         prepare(step, args.out)

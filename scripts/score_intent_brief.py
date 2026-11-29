@@ -5,7 +5,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from intent_brief_probe import controls
+from intent_brief_probe import ARTIFACTS, STEPS, controls
 
 from agentrpg.intent_outcome import evaluate_requirement
 from agentrpg.research_intent import ResearchIntent
@@ -155,8 +155,8 @@ def score_extraction(data):
     }
 
 
-def score_review(step, data):
-    _, intent, draft = controls(step)
+def score_review(step, data, artifacts=ARTIFACTS):
+    _, intent, draft = controls(step, artifacts)
     review = ScenarioCritique.model_validate(data)
     scenario = ScenarioSpec.model_validate(draft).model_dump(
         mode="json", exclude={"research_intent"}
@@ -172,12 +172,16 @@ def score_review(step, data):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("step", choices=("extract", "review-x", "review-y"))
+    p.add_argument("step", choices=STEPS)
     p.add_argument("parsed_reply", type=Path)
+    p.add_argument("--artifacts", type=Path, default=ARTIFACTS)
     a = p.parse_args()
     data = json.loads(a.parsed_reply.read_bytes())
     print(
         json.dumps(
-            score_extraction(data) if a.step == "extract" else score_review(a.step, data), indent=2
+            score_extraction(data)
+            if a.step == "extract"
+            else score_review(a.step, data, a.artifacts),
+            indent=2,
         )
     )

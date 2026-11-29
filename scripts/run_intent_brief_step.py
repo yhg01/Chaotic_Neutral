@@ -88,7 +88,7 @@ def run(step, out, approval):
         raise RuntimeError("The original campaign checks require assertions.")
     folder = out / step
     payload = json.loads((folder / "request-payload.json").read_bytes())
-    if payload != asyncio.run(packet(step)):
+    if payload != asyncio.run(packet(step, out)):
         raise ValueError("Saved request differs from the frozen production prompt.")
     if step != "extract" and not (out / "extract" / "reply.json").is_file():
         raise ValueError("Review the extraction before the separate critic step.")

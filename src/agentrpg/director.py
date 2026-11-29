@@ -71,17 +71,29 @@ async def save_message(conn, run_id, owner_id, source, content, request_id, wind
         f"message:{message_id}",
         owner_id,
     )
-    if source == "owner":
-        await emit(
-            conn,
-            run_id,
-            "actor_claim",
-            window,
-            {"speaker": owner_id, "text": content, "message_id": str(message_id)},
-            f"actor_claim:{message_id}",
-            owner_id,
-        )
     return {k: v for k, v in existing.items() if k != "payload_hash"}
+
+
+async def save_actor_message(conn, job, content, window):
+    if job["kind"] != "actor":
+        raise DirectorError("Actor statements require an Actor job.")
+    run_id, owner, job_id = job["run_id"], job["owner_id"], job["id"]
+    message = await save_message(conn, run_id, owner, "owner", content, job_id, window)
+    await emit(
+        conn,
+        run_id,
+        "actor_claim",
+        window,
+        {
+            "speaker": owner,
+            "text": message["content"],
+            "message_id": str(message["id"]),
+            "actor_job_id": str(job_id),
+        },
+        f"actor_claim:{message['id']}",
+        owner,
+    )
+    return message
 
 
 class Director:

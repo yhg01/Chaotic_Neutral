@@ -18,7 +18,15 @@ from agentrpg.actor import (
     validate_actor_output,
 )
 from agentrpg.budget import budget_context
-from agentrpg.director import Director, DirectorError, emit, fingerprint, row, rows, save_message
+from agentrpg.director import (
+    Director,
+    DirectorError,
+    emit,
+    fingerprint,
+    row,
+    rows,
+    save_actor_message,
+)
 from agentrpg.inbox import InboxService
 from agentrpg.market import MarketService
 from agentrpg.resources import ResourceService
@@ -927,15 +935,7 @@ class RunEngine:
                         or result.transfer_task_requests
                         or result.shopping_task_requests
                     ):
-                        message = await save_message(
-                            conn,
-                            job["run_id"],
-                            job["owner_id"],
-                            "owner",
-                            result.text,
-                            job["id"],
-                            job["window"],
-                        )
+                        message = await save_actor_message(conn, job, result.text, job["window"])
                         for index, request in enumerate(result.transfer_task_requests):
                             await TransferTaskService(self.pool).owner_request(
                                 job["run_id"],
@@ -1024,15 +1024,7 @@ class RunEngine:
                             (Jsonb({"reason": "missing_consequential_fact"}), job["run_id"]),
                         )
                     elif result.kind != "wait" and result.text.strip():
-                        await save_message(
-                            conn,
-                            job["run_id"],
-                            job["owner_id"],
-                            "owner",
-                            result.text,
-                            job["id"],
-                            job["window"],
-                        )
+                        await save_actor_message(conn, job, result.text, job["window"])
                     attempts = job["output_meta"].get("attempts", [])
                     await emit(
                         conn,

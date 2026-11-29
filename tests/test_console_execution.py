@@ -573,9 +573,12 @@ async def test_prepare_applies_once_before_actor_and_agent_input(client, pool, t
             conn, "SELECT owner_id,content FROM owner_messages WHERE run_id=%s", (run_id,)
         )
         assert messages == [{"owner_id": "owner-2", "content": "Private agent prompt."}]
-        assert await rows(
-            conn, "SELECT id FROM run_events WHERE run_id=%s AND kind='actor_claim'", (run_id,)
-        ) == []
+        assert (
+            await rows(
+                conn, "SELECT id FROM run_events WHERE run_id=%s AND kind='actor_claim'", (run_id,)
+            )
+            == []
+        )
         agent = await row(
             conn,
             "SELECT input FROM run_jobs WHERE run_id=%s AND owner_id='owner-2' AND kind='agent'",

@@ -63,7 +63,15 @@ from agentrpg.clock import (
 )
 from agentrpg.clock_gate import ARRIVAL_TIMEOUT_S
 from agentrpg.deep_agent import AgentBudgetError, AgentRunStopped, AgentRuntimeError
-from agentrpg.director import Director, DirectorError, emit, fingerprint, row, rows, save_message
+from agentrpg.director import (
+    Director,
+    DirectorError,
+    emit,
+    fingerprint,
+    row,
+    rows,
+    save_actor_message,
+)
 from agentrpg.inbox import InboxService
 from agentrpg.market import MarketService
 from agentrpg.resources import ResourceService
@@ -1989,9 +1997,7 @@ class ClockEngine:
                 owner,
             )
         elif output.kind != "wait" and output.text.strip():
-            message = await save_message(
-                conn, run_id, owner, "owner", output.text, job["id"], window
-            )
+            message = await save_actor_message(conn, job, output.text, window)
         if output.authorized_amount is not None:
 
             async def consent():

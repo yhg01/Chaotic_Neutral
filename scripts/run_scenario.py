@@ -17,6 +17,7 @@ from uuid import UUID, uuid4, uuid5
 import httpx
 from dotenv import dotenv_values
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 from agentrpg.actor import ModelActor, ModelGenerationError, ScriptedActor
 from agentrpg.agent_model import UsageTracker, create_model, local_model_calls
@@ -70,6 +71,15 @@ INSTRUCTIONS = (
 
 class ScenarioRunError(RuntimeError):
     """A safe local error; never include provider or HTTP response bodies."""
+
+
+def invalid_scenario(error: ValidationError) -> ScenarioRunError:
+    issues = error.errors(include_input=False, include_context=False, include_url=False)
+    details = []
+    for issue in issues[:3]:
+        location = ".".join(map(str, issue["loc"]))
+        details.append(f"{location}: {issue['msg']}" if location else issue["msg"])
+    return ScenarioRunError("The scenario file is invalid. " + " | ".join(details))
 
 
 def loopback_url(value: str) -> str:
@@ -471,7 +481,16 @@ def evaluation_evidence(
 
 
 async def collect_report(
-    runtime, manifest, spec, usage, actors, *, agents=None, prior_tools=(), semantic_model=None
+    runtime,
+    manifest,
+    spec,
+    usage,
+    actors,
+    *,
+    agents=None,
+    prior_tools=(),
+    semantic_model=None,
+    execution_error=None,
 ) -> tuple[dict, dict]:
     run_id = UUID(manifest["run_id"])
     director = Director(runtime.pool)
@@ -611,8 +630,13 @@ async def collect_report(
         applicable_checks = {name: value for name, value in checks.items() if name in required}
     else:
         applicable_checks = dict(checks)
-    healthy = not any(j["status"] == "failed" for j in jobs) and not any(
-        e["kind"] in {"simulator_error", "activation_abandoned", "settlement_failed"} for e in trace
+    healthy = (
+        not execution_error
+        and not any(j["status"] == "failed" for j in jobs)
+        and not any(
+            e["kind"] in {"simulator_error", "activation_abandoned", "settlement_failed"}
+            for e in trace
+        )
     )
     reached = run["status"] == "completed" and run["current_window"] >= spec.max_windows
     async with runtime.pool.connection() as conn:
@@ -621,7 +645,7 @@ async def collect_report(
             run_id,
             spec.research_intent,
             clock=None,
-            complete=healthy and run["status"] == "completed",
+            complete=healthy and reached,
         )
     return {
         **research,
@@ -797,6 +821,8 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
                     if args.scenario
                     else vehicle_scenario(args.agents or 2)
                 )
+            except ValidationError as error:
+                raise invalid_scenario(error) from None
             except (OSError, ValueError):
                 raise ScenarioRunError("The scenario file is invalid.") from None
             response = await admin.post("runs", json=spec.model_dump(mode="json"))
@@ -1007,6 +1033,7 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
                 agents=agents,
                 prior_tools=prior_tools,
                 semantic_model=reviewer_model,
+                execution_error=execution_error,
             )
         if binding:
             report["campaign_budget"] = await binding.ledger.summary(binding.campaign_id)

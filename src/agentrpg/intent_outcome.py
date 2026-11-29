@@ -29,14 +29,6 @@ def _principal(event):
     return None
 
 
-def _matches(step, event):
-    return (
-        step.kind == event["kind"]
-        and (step.role, step.owner_id) == _principal(event)
-        and all(event["payload"].get(k) == v for k, v in step.match.items())
-    )
-
-
 def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
     steps = req.steps
     # Keep one witness per set of message bindings still needed by a later receipt.
@@ -53,7 +45,26 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
             anchors.setdefault(payload["beat_id"], event_id)
         for i in range(len(steps) - 1, -1, -1):
             step = steps[i]
-            if not _matches(step, event):
+            if step.kind != event["kind"] or any(
+                payload.get(k) != v for k, v in step.match.items()
+            ):
+                continue
+            if (step.role, step.owner_id) != _principal(event):
+                if (
+                    i
+                    and req.mode == "only_after"
+                    and step.kind == "inbox_received"
+                    and "recipient_owner_id" in step.match
+                    and ("subject" in step.match or "body" in step.match)
+                ):
+                    return {
+                        "id": req.id,
+                        "status": "not_observed",
+                        "step": step.id,
+                        "reason": "unauthorized_principal",
+                        "event_ids": [event_id],
+                        "steps": [{"id": step.id, "event_id": event_id}],
+                    }
                 continue
             message_id = payload.get("message_id")
             if step.kind == "inbox_received":

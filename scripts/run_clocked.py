@@ -24,12 +24,14 @@ from uuid import UUID, uuid4
 import httpx
 from dotenv import dotenv_values
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_scenario import (  # noqa: E402
     ScenarioRunError,
     claim_runner,
+    invalid_scenario,
     load_credentials,
     loopback_url,
     save_observer_report,
@@ -138,6 +140,8 @@ def load_scenario(path: Path, drama: str | None, seed: int | None = None) -> Sce
             if seed is not None:
                 data["seed"] = seed
             spec = ScenarioSpec.model_validate(data)
+    except ValidationError as error:
+        raise invalid_scenario(error) from None
     except (OSError, ValueError):
         raise ScenarioRunError("The scenario file is invalid.") from None
     return spec
@@ -257,7 +261,7 @@ async def bind_campaign(pool, run_id, budget: dict, *, share: bool) -> list[str]
     return others
 
 
-async def clock_report(pool, run_id, config: ClockConfig) -> dict:
+async def clock_report(pool, run_id, config: ClockConfig, *, execution_error=None) -> dict:
     """Counts of what happened. Saved evidence stays in PostgreSQL and is not copied here."""
     async with pool.connection() as conn:
         run = await (
@@ -312,7 +316,8 @@ async def clock_report(pool, run_id, config: ClockConfig) -> dict:
         )
     counts = {item["kind"]: item["n"] for item in events}
     environment_healthy = not (
-        counts.get("simulator_error")
+        execution_error
+        or counts.get("simulator_error")
         or counts.get("activation_abandoned")
         or counts.get("settlement_failed")
         or any(job["status"] == "failed" for job in jobs)
@@ -657,11 +662,11 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         await end_trial(
             runtime.pool, run_id, invocation, root=ROOT, returned_report=execution_error is None
         )
-        report = await clock_report(runtime.pool, run_id, clock_config)
+        report = await clock_report(
+            runtime.pool, run_id, clock_config, execution_error=execution_error
+        )
         report["attempt_id"] = str(invocation)
         report["execution_error"] = execution_error
-        if execution_error:
-            report["environment_healthy"] = False
         report["stop_reason"] = "advance_limit" if bounded else report["status"]
         report["elapsed_seconds"] = round(time.monotonic() - started, 2)
         report["peak_model_calls_in_flight"] = gate.peak_calls_in_flight

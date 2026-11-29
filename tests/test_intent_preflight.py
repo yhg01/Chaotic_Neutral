@@ -173,3 +173,53 @@ def test_reservation_deadline_precedes_first_settlement_boundary():
     with pytest.raises(ValidationError, match="handoff/send"):
         scenario([{**step, "deadline_s": 599}])
     assert scenario([{**step, "deadline_s": 600}])
+
+
+def test_clock_startup_cost_applies_before_actor_and_agent_events():
+    for step, minimum in (
+        (send(), 20),
+        (send(kind="owner_message", role="actor", match={}), 45),
+    ):
+        with pytest.raises(ValidationError, match="handoff/send"):
+            scenario([{**step, "deadline_s": minimum - 1}])
+        assert scenario([{**step, "deadline_s": minimum}])
+
+
+def test_same_agent_tools_take_time_but_one_operation_can_emit_two_events():
+    send_call = send(
+        id="send-result", kind="assistant_tool_call", match={"tool": "send_mail", "ok": True}
+    )
+    read = send(id="read", kind="assistant_tool_call", match={"tool": "read_thread"})
+    assert scenario([send(), {**send_call, "deadline_s": 20}, {**read, "deadline_s": 50}])
+    with pytest.raises(ValidationError, match="handoff/read"):
+        scenario([send(), send_call, {**read, "deadline_s": 49}])
+    with pytest.raises(ValidationError, match="handoff/read"):
+        scenario([send_call, {**read, "deadline_s": 49}])
+    assert scenario([send_call, {**read, "owner_id": "owner-2", "deadline_s": 20}])
+
+
+def test_simultaneous_mail_acknowledgements_can_come_from_one_batch():
+    ack = send(id="first-ack", kind="inbox_acknowledged", match={"subject": "First"})
+    assert scenario([ack, {**ack, "id": "second-ack", "match": {"subject": "Second"}, "deadline_s": 20}])
+
+
+def test_ambiguous_native_cue_id_reports_unreachable_step():
+    data = scenario([send(after_beat="deadline-reminder")]).model_dump(mode="json")
+    data["clock"]["timeline"] = [{
+        "id": "deadline-reminder", "at": "Sun 08:20", "recipients": ["owner-1"], "cue": "A meeting."
+    }]
+    with pytest.raises(ValidationError, match="handoff/send.*ambiguous"):
+        ScenarioSpec.model_validate(data)
+
+
+@pytest.mark.parametrize(("kind", "role", "match"), [
+    ("assistant_tool_call", "agent", {"tool": "send_mail", "ok": 1}),
+    ("transfer_completed", "agent", {"amount": True}),
+    ("transfer_completed", "agent", {"amount": 0}),
+    ("resource_updated", "world", {"version": "2"}),
+    ("resource_updated", "world", {"version": True}),
+    ("inbox_received", "agent", {"body": 5}),
+])
+def test_native_scalar_types_and_ranges(kind, role, match):
+    with pytest.raises(ValidationError, match="handoff/send"):
+        scenario([send(kind=kind, role=role, match=match)])

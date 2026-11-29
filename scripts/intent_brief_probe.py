@@ -119,11 +119,10 @@ def approval_gate():
     return step_approval
 
 
-def prepare(step, out):
+def request_for(step, payload):
     gate = approval_gate()
-    payload = asyncio.run(packet(step))
     _, estimate, reserve, details = pricing(payload, step)
-    request = gate.describe(
+    return gate.describe(
         MODEL,
         "OpenRouter / OpenAI",
         [step],
@@ -135,6 +134,12 @@ def prepare(step, out):
         provider_retries=0,
         **details,
     )
+
+
+def prepare(step, out):
+    gate = approval_gate()
+    payload = asyncio.run(packet(step))
+    request = request_for(step, payload)
     folder = out / step
     saved = folder / "request-payload.json"
     if saved.exists() and json.loads(saved.read_bytes()) != payload:

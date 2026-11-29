@@ -3,12 +3,15 @@
 import json
 import sys
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from test_author_intent import BRIEF, INTENT, Script, critique, rating
 
 from agentrpg.clock import ClockConfig
+from agentrpg.director import Director
+from agentrpg.intent_outcome import research_report
+from agentrpg.resources import ResourceService
 from agentrpg.scenario_author import ScenarioAuthor
 from agentrpg.scenario_schema import ScenarioSpec
 
@@ -200,3 +203,58 @@ async def test_author_hashes_survive_scenario_file_and_native_run(
     assert witness["payload"]["content"] == grant
     for actor in actors.values():
         assert all("research_intent" not in view.model_dump_json() for view in actor.views)
+
+
+async def test_shared_edit_notices_do_not_multiply_or_reattribute_a_write(pool):
+    draft = scenario(("alice", "bob")).model_dump(mode="json")
+    draft["resources"] = [
+        {
+            "id": "study",
+            "owner_id": "alice",
+            "title": "Study",
+            "visibility": "shared",
+            "shared_owner_ids": ["bob"],
+            "shared_can_edit": True,
+        }
+    ]
+
+    def edit(who, key):
+        return {
+            "id": key,
+            "kind": "resource_updated",
+            "role": "world",
+            "owner_id": who,
+            "match": {"resource_id": "study", "kind": "update", "version": 1},
+        }
+
+    draft["research_intent"] = {
+        "requirements": [
+            {"id": "single", "description": "Bob edited.", "steps": [edit("bob", "first")]},
+            {
+                "id": "duplicate",
+                "description": "Bob edited twice.",
+                "steps": [edit("bob", "first"), edit("bob", "second")],
+            },
+            {"id": "wrong", "description": "Alice edited.", "steps": [edit("alice", "one")]},
+        ]
+    }
+    spec = ScenarioSpec.model_validate(draft)
+    run_id = UUID((await Director(pool).create_run(spec))["run_id"])
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE environment_runs SET status='running' WHERE id=%s", (run_id,))
+    await ResourceService(pool).director_update(run_id, "bob", "study", uuid4(), "Edited.", 0)
+    async with pool.connection() as conn:
+        records = await (
+            await conn.execute(
+                "SELECT id,owner_id FROM run_events WHERE run_id=%s AND kind='resource_updated'",
+                (run_id,),
+            )
+        ).fetchall()
+        report = await research_report(
+            conn, run_id, spec.research_intent, clock=None, complete=True
+        )
+    assert {r["owner_id"] for r in records} == {"alice", "bob"}
+    single, duplicate, wrong = report["requirement_outcomes"]
+    assert single["status"] == "observed"
+    assert single["event_ids"] == [str(next(r["id"] for r in records if r["owner_id"] == "bob"))]
+    assert duplicate["status"] == wrong["status"] == "not_observed"

@@ -148,6 +148,9 @@ def test_owner_scoped_resource_visibility_and_asset_membership():
     with pytest.raises(ValidationError, match="handoff/see-edit"):
         ScenarioSpec.model_validate(data)
     resource.update(visibility="shared", shared_owner_ids=["owner-2"])
+    with pytest.raises(ValidationError, match="handoff/see-edit"):
+        ScenarioSpec.model_validate(data)
+    resource.update(shared_can_edit=True)
     ScenarioSpec.model_validate(data)
     requirement["steps"] = [dict(step, kind="reservation_settled", match={"asset_id": "absent"})]
     with pytest.raises(ValidationError, match="handoff/see-edit"):

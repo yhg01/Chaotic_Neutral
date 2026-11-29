@@ -1,5 +1,7 @@
 """Reject native evidence chains with impossible participants, channels or timing."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from agentrpg.agent_tools import BOARD_TOOLS, DIRECT_BOARD_TOOLS

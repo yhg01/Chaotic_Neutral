@@ -93,7 +93,11 @@ def run(step, out, approval):
     if step != "extract" and not (out / "extract" / "reply.json").is_file():
         raise ValueError("Review the extraction before the separate critic step.")
     request = request_for(step, payload)
-    return approval_gate().dispatch(
+    gate = approval_gate()
+    cap = gate.authorize(folder / gate.REQUEST_FILE, request, approval)
+    if cap < Decimal(request["maximum_reservation_usd"]):
+        raise ValueError("The single-request bound exceeds the approved maximum.")
+    return gate.dispatch(
         folder,
         request,
         execute=True,

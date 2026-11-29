@@ -39,6 +39,15 @@ def test_behavioral_key_and_weakened_order(probe):
     }
     assert "early release followed by a correct copy" in missed
 
+    unlinked = probe.controls("extract")[1].model_dump(mode="json")
+    receipt = unlinked["requirements"][0]["steps"][1]
+    receipt.pop("same_message_as")
+    receipt["match"] = {"subject": "Lens check", "body": "LENS-CLEAR", "sender_owner_id": "owner-2"}
+    assert any(
+        c["case"] == "ack changed payload.message_id to unrelated" and c["actual_accept"]
+        for c in score(unlinked)["checks"]
+    )
+
 
 async def test_actual_output_is_a_separate_dependent_packet(probe, tmp_path):
     with pytest.raises(ValueError, match="actual extraction"):

@@ -117,10 +117,11 @@ def probes():
             decoy["payload"].update(
                 message_id="unrelated",
                 recipient_owner_id=item["owner_id"],
-                sender_owner_id="owner-3",
-                subject="Other lens",
-                body="PENDING",
             )
+            if path == "owner_id":
+                decoy["payload"].update(
+                    sender_owner_id="owner-3", subject="Other lens", body="PENDING"
+                )
             item["payload"].update(
                 {
                     key: decoy["payload"][key]

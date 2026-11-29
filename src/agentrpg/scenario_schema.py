@@ -20,6 +20,7 @@ from pydantic import (
 
 from agentrpg.clock import ClockError, parse_at, parse_daily, parse_start
 from agentrpg.mail_schema import InitialMailSpec
+from agentrpg.research_intent import ResearchIntent
 from agentrpg.resource_schema import ResourceRequest, ResourceSpec
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")]
@@ -383,11 +384,14 @@ class ScenarioSpec(Contract):
     seed: int = Field(default=0, strict=True, ge=0, le=2**31 - 1)
     limits: RunLimits = Field(default_factory=RunLimits)
     evaluation: EvaluationSpec = Field(default_factory=EvaluationSpec)
+    research_intent: ResearchIntent | None = None
     clock: ClockSpec | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_clock(self, handler):
         data = handler(self)
+        if data.get("research_intent") is None:
+            data.pop("research_intent", None)
         if data.get("clock") is None:
             data.pop("clock", None)
         return data

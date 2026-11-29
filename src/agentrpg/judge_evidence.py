@@ -204,13 +204,18 @@ def pack_owner(events: list[dict], owner_id: str) -> list[Record]:
         given = saved.get("input") or {}
         now = given.get("now_text") or now
         body = {}
-        woken_by = [
+        if given.get("wake_reason"):
+            body["wake_reason"] = given["wake_reason"]
+        if given.get("wake_trigger"):
+            body["wake_trigger"] = given["wake_trigger"]
+            body["delivered_event_ids"] = given.get("source_event_ids", [])
+        delivered_messages = [
             message_ids.get(str(message.get("message_id")), message.get("content"))
             for message in given.get("owner_messages") or []
             if isinstance(message, dict)
         ]
-        if woken_by:
-            body["owner_messages"] = woken_by
+        if delivered_messages:
+            body["owner_messages"] = delivered_messages
         if given.get("world_observations"):
             body["observations"] = clip(given["world_observations"], RESULT_CHARS)
         add("world", "turn_start", body, turn=turn_id)

@@ -824,8 +824,9 @@ class ClockEngine:
                     continue
                 if process["state"] == "active":
                     continue
+                wake_payload = {"wait_id": process["wait_id"]}
                 if kind == "agent":
-                    desired = self._agent_due(
+                    desired, trigger = self._agent_due(
                         ctx, process, now_s, [e for e in agent_events if e["recipient"] == owner]
                     )
                 else:
@@ -839,6 +840,8 @@ class ClockEngine:
                 quota_until = (process["wake_on"] or {}).get("quota_until")
                 if quota_until is not None and quota_until > now_s:
                     desired = quota_until
+                    if kind == "agent":
+                        trigger = {"timer": "quota_release", "due_event_ids": []}
                 if desired is None:
                     if kind == "agent" or action is None:
                         until = next_daily_wake(now_s, config)
@@ -848,8 +851,12 @@ class ClockEngine:
                             (until, ctx.id, owner, kind),
                         )
                         desired = until
+                        if kind == "agent":
+                            trigger = {"timer": "routine", "due_event_ids": []}
                     else:
                         continue
+                if kind == "agent":
+                    wake_payload["trigger"] = trigger
                 if desired >= config.duration_s:
                     continue
                 if existing is None:
@@ -858,12 +865,18 @@ class ClockEngine:
                         ctx.id,
                         desired,
                         wake_kind,
-                        {"wait_id": process["wait_id"]},
+                        wake_payload,
                         f"{wake_kind}:{owner}:w{process['wait_id']}",
                         owner,
                     )
-                elif desired < existing["due_s"]:
-                    await retime(conn, ctx.id, existing["key"], desired)
+                elif desired <= existing["due_s"]:
+                    if desired < existing["due_s"]:
+                        await retime(conn, ctx.id, existing["key"], desired)
+                    if kind == "agent" and existing["payload"] != wake_payload:
+                        await conn.execute(
+                            "UPDATE clock_events SET payload=%s WHERE id=%s AND status='queued'",
+                            (Jsonb(wake_payload), existing["id"]),
+                        )
 
     async def _chat_capped(self, conn, ctx: _Run, owner: str) -> bool:
         """Have this owner and assistant only chatted since something real last happened?
@@ -896,26 +909,35 @@ class ClockEngine:
         )
         return streak["n"] >= CHAT_STREAK_LIMIT
 
-    def _agent_due(self, ctx: _Run, process: dict, now_s: int, events: list) -> int | None:
+    def _agent_due(
+        self, ctx: _Run, process: dict, now_s: int, events: list
+    ) -> tuple[int | None, dict]:
         config = ctx.config
-        due = []
         owner = process["owner_id"]
         agent_id = ctx.participants[owner]["agent_id"]
-        limited = (process["wake_on"] or {}).get("peer_streak", 0) >= PEER_WAKE_LIMIT
-        ambient = []
+        preference = process["wake_on"] or {}
+        limited = preference.get("peer_streak", 0) >= PEER_WAKE_LIMIT
+        due_events = []
         for event in events:
             kind = classify_agent_event(event, owner, agent_id)
             if kind is None or not self._can_wake(event, config):
                 continue
-            if kind == "direct" and not (limited and is_peer_event(event, owner)):
-                due.append(now_s)
+            at = now_s
+            if kind == "ambient" or (limited and is_peer_event(event, owner)):
+                at = max(now_s, event_time_s(event["created_at"], config) + config.ambient_delay_s)
+            due_events.append((at, str(event["id"])))
+        until = process["until_s"]
+        times = [at for at, _ in due_events]
+        if until is not None:
+            times.append(max(now_s, until))
+        due = min(times, default=None)
+        timer = None
+        if until is not None and due == max(now_s, until):
+            if until == preference.get("quota_until"):
+                timer = "quota_release"
             else:
-                ambient.append(event_time_s(event["created_at"], config))
-        if ambient:
-            due.append(max(now_s, min(ambient) + config.ambient_delay_s))
-        if process["until_s"] is not None:
-            due.append(max(now_s, process["until_s"]))
-        return min(due) if due else None
+                timer = "requested_timer" if preference.get("requested") else "routine"
+        return due, {"timer": timer, "due_event_ids": [key for at, key in due_events if at == due]}
 
     def _actor_due(
         self, ctx: _Run, process: dict, now_s: int, events: list, action: dict | None
@@ -954,7 +976,9 @@ class ClockEngine:
                 await self._rest_until_tomorrow(conn, ctx, run, owner, "agent", process, now_s)
                 return
             before = (process["wake_on"] or {}).get("peer_streak", 0)
-            job, streak = await self._prepare_agent(conn, ctx, run, owner, seq, now_s, process)
+            job, streak = await self._prepare_agent(
+                conn, ctx, run, owner, seq, now_s, process, event
+            )
             await conn.execute(
                 """UPDATE clock_processes SET state='active',bar_s=GREATEST(bar_s,%s),until_s=NULL,
                    wait_id=wait_id+1,activation_seq=%s,last_wake_s=%s,
@@ -1028,7 +1052,15 @@ class ClockEngine:
         )
 
     async def _prepare_agent(
-        self, conn, ctx: _Run, run: dict, owner: str, seq: int, now_s: int, process: dict
+        self,
+        conn,
+        ctx: _Run,
+        run: dict,
+        owner: str,
+        seq: int,
+        now_s: int,
+        process: dict,
+        wake: dict,
     ) -> dict:
         """Freeze one activation's input, like RunEngine._prepare for an agent.
 
@@ -1093,6 +1125,7 @@ class ClockEngine:
         if not bounded:
             requested = (process["wake_on"] or {}).get("requested")
             reason = REASON_REQUESTED if requested else REASON_ROUTINE
+        trigger = wake["payload"].get("trigger")
         payload = ActivationEnvelope(
             run_id=ctx.id,
             participant_id=participant["agent_id"],
@@ -1103,6 +1136,11 @@ class ClockEngine:
             world_observations=observations,
             now_text=ctx.config.now_text(now_s),
             wake_reason=reason,
+            wake_trigger=(
+                {"clock_event_id": wake["id"], "due_s": wake["due_s"], **trigger}
+                if trigger is not None
+                else None
+            ),
         ).model_dump(mode="json")
         job = await row(
             conn,

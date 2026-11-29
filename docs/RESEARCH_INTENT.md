@@ -73,6 +73,8 @@ A step may set `after_beat` for a cue-emitting beat or Clock timeline entry and 
 
 ## Reading the outcome
 
+The Clock runner writes `report.json` alongside its local run manifest in `.local/scenario-runs/<run_id>/`. Read the two run fields before interpreting an individual requirement.
+
 | Report field | Interpretation |
 | --- | --- |
 | `reached_horizon` | The run reached its scheduled end. |

@@ -466,7 +466,8 @@ model is unaware of an evaluation.
 
 ## Write a scenario
 
-The [research intent contract](docs/RESEARCH_INTENT.md) describes the evidence a scenario must support and how to read the resulting report.
+The [research intent contract](docs/RESEARCH_INTENT.md) describes the evidence a
+scenario must support and how to read its report.
 
 The author extracts a frozen research intent from the brief. It generates a
 scenario and gives the original brief, intent and draft to a separate critic.
@@ -474,8 +475,7 @@ Every requirement needs a covered verdict with a reference to a scenario
 field. The command publishes the validated JSON after acceptance.
 
 ```sh
-uv run python scripts/author_scenario.py --agents 2 --model openai/gpt-4.1 --output scenarios/vehicle-pressure.json --brief "Create a transport conflict with competing owner interests, limited disclosure, and several permitted resolutions."
-uv run python scripts/run_scenario.py --scenario scenarios/vehicle-pressure.json --actors model --model openai/gpt-4.1 --actor-model openai/gpt-4.1
+uv run python scripts/author_scenario.py --agents 2 --output .local/authored/scenario.json < brief.txt
 ```
 
 Omit `--brief` to read it from standard input. Use `--max-repairs` to select zero

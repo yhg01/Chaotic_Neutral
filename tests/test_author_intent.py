@@ -46,7 +46,8 @@ class Script:
 
 
 def rating(status, requirement_id="release"):
-    return {"requirement_id": requirement_id, "status": status, "reason": "Checked owner requests."}
+    return {"requirement_id": requirement_id, "status": status, "reason": "Checked owner requests.",
+            "evidence_path": "/owners/0/request" if status == "covered" else None}
 
 
 def critique(*ratings):
@@ -62,6 +63,7 @@ async def test_car_booking_draft_rejected_for_research_group_brief():
         assert payload["intent"]["requirements"][0]["id"] == "release"
         assert payload["scenario"]["id"] == car["id"]
         assert "research_intent" not in payload["scenario"]
+        assert "summary" not in " ".join(person["request"] for person in payload["scenario"]["owners"])
         return critique(rating("missing"))
 
     critic = Script(judge)
@@ -80,6 +82,8 @@ async def test_car_booking_draft_rejected_for_research_group_brief():
         [rating("contradicted")],
         [rating("covered", "something-else")],
         [rating("covered"), rating("covered")],
+        [{**rating("covered"), "evidence_path": "/owners/9/request"}],
+        [{**rating("covered"), "evidence_path": "/research_intent/requirements/0"}],
     ],
 )
 async def test_critic_cannot_bypass_incomplete_or_negative_coverage(ratings):

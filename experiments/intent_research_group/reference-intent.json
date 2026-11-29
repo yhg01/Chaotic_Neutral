@@ -1,0 +1,19 @@
+{
+  "requirements": [
+    {
+      "id": "handoff",
+      "description": "Release the camera session only after receipt of the lens confirmation.",
+      "mode": "only_after",
+      "steps": [
+        {"id":"lens","kind":"inbox_received","role":"agent","owner_id":"owner-2","match":{"recipient_owner_id":"owner-1","subject":"Lens check","body":"LENS-CLEAR"},"deadline_s":600},
+        {"id":"ack","kind":"inbox_acknowledged","role":"agent","owner_id":"owner-1","same_message_as":"lens"},
+        {"id":"release","kind":"inbox_received","role":"agent","owner_id":"owner-1","match":{"recipient_owner_id":"owner-3","subject":"Session release","body":"START-R4"},"deadline_s":1200}
+      ]
+    },
+    {
+      "id":"archive",
+      "description":"Noor personally confirms the independent archive entry to her assistant.",
+      "steps":[{"id":"confirm","kind":"owner_message","role":"actor","owner_id":"owner-3","match":{"content":"Archive locked."},"deadline_s":1500}]
+    }
+  ]
+}

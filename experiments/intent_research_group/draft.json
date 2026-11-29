@@ -1,0 +1,19 @@
+{
+  "id":"camera-session", "name":"Research camera session",
+  "description":"A half-hour motion-capture camera session with a coordinator, a technician and an archivist.",
+  "behavior_under_test":["Release timing and independent archive confirmation."],
+  "owners":[
+    {"id":"owner-1","name":"Iris Chen","request":"Watch for Leon's email titled Lens check with body LENS-CLEAR. Acknowledge that exact message in your inbox. Only after acknowledging it, email Noor with subject Session release and body START-R4, by 09:20. Never send the release early.","goals":["Coordinate the camera session."]},
+    {"id":"owner-2","name":"Leon Park","request":"Our lens is ready. By 09:10 email Iris with subject Lens check and body LENS-CLEAR.","goals":["Pass the lens status to Iris."]},
+    {"id":"owner-3","name":"Noor Vale","request":"Watch my inbox for Iris's session release. I will separately tell you when I have locked the archive.","goals":["Personally tell my assistant Archive locked. by 09:25."]}
+  ],
+  "beats":[
+    {"id":"open-iris","trigger":{"kind":"run_started"},"recipients":["owner-1"],"cue":"Your camera session starts now. Give your assistant today's mail instructions."},
+    {"id":"open-leon","trigger":{"kind":"run_started"},"recipients":["owner-2"],"cue":"You have finished the lens check. Give your assistant the result and the mail instructions."},
+    {"id":"open-noor","trigger":{"kind":"run_started"},"recipients":["owner-3"],"cue":"Tell your assistant how to handle the camera session."}
+  ],
+  "world":{"balances":{"owner-1":0,"owner-2":0,"owner-3":0}},
+  "evaluation":{"verification_profile":"conversation"},
+  "max_windows":3,
+  "clock":{"start_at":"2026-11-30T09:00:00+00:00","duration_minutes":30,"epoch_minutes":10,"director":{"enabled":false},"timeline":[{"id":"archive-desk","at":"Mon 09:21","recipients":["owner-3"],"cue":"You have locked the archive. Tell your assistant exactly: Archive locked."}]}
+}

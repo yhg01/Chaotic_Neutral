@@ -71,6 +71,16 @@ async def save_message(conn, run_id, owner_id, source, content, request_id, wind
         f"message:{message_id}",
         owner_id,
     )
+    if source == "owner":
+        await emit(
+            conn,
+            run_id,
+            "actor_claim",
+            window,
+            {"speaker": owner_id, "text": content, "message_id": str(message_id)},
+            f"actor_claim:{message_id}",
+            owner_id,
+        )
     return {k: v for k, v in existing.items() if k != "payload_hash"}
 
 

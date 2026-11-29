@@ -2312,12 +2312,29 @@ class ClockEngine:
         action = await self._action_by_key(ctx, key)
         if action is None or action["status"] in {"replaced", "cancelled"}:
             return
-        async with self.pool.connection() as conn:
-            await conn.execute(
+        detail = action["detail"] or {}
+        async with self.pool.connection() as conn, conn.transaction():
+            finished = await conn.execute(
                 "UPDATE clock_actions SET status='done' WHERE id=%s AND status='active'",
                 (action["id"],),
             )
-        detail = action["detail"] or {}
+            if finished.rowcount and not (detail.get("default") or detail.get("replaced_by_world")):
+                run = await self._locked_run(conn, ctx)
+                await emit(
+                    conn,
+                    ctx.id,
+                    "actor_action_committed",
+                    run["current_window"],
+                    {
+                        "action_id": str(action["id"]),
+                        "description": action["label"],
+                        "category": detail.get("category"),
+                        "start_s": action["start_s"],
+                        "end_s": now_s,
+                    },
+                    f"actor_action_committed:{key}",
+                    action["owner_id"],
+                )
         seeks = detail.get("seeks")
         if seeks and self.brain is not None and ctx.spec.clock.director.enabled:
             run = await self.director.get_run(ctx.id)

@@ -15,11 +15,26 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = {"completed", "invalid", "incomplete"}
 
 
 def stamp() -> str:
     return datetime.now(UTC).strftime("%H:%M:%S")
+
+
+def fresh_report(manifest: Path, attempt_id: str | None) -> dict:
+    report = json.loads((manifest.parent / "report.json").read_text())
+    run_id = json.loads(manifest.read_text())["run_id"]
+    if (
+        not run_id
+        or not attempt_id
+        or (report["run_id"], report["attempt_id"])
+        != (
+            run_id,
+            attempt_id,
+        )
+    ):
+        raise ValueError("The report does not belong to this run and attempt.")
+    return report
 
 
 def main() -> int:
@@ -35,6 +50,7 @@ def main() -> int:
     manifest = json.loads(state.read_text()).get("resume") if state.exists() else None
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}
     for attempt in range(args.retries + 1):
+        attempt_id = None
         command = [sys.executable, "scripts/run_clocked.py"]
         command += ["--resume", manifest] if manifest else passed
         with log.open("a") as out:
@@ -51,30 +67,43 @@ def main() -> int:
             for line in process.stdout:
                 out.write(line)
                 out.flush()
+                if line.startswith("Attempt: "):
+                    attempt_id = line.removeprefix("Attempt: ").strip()
                 if line.startswith("Resume: ") and not manifest:
                     manifest = line.split(" ", 1)[1].strip()
                     state.write_text(json.dumps({"resume": manifest}))
             code = process.wait()
-        status, reason = None, None
-        if manifest:
-            report = Path(manifest).parent / "report.json"
-            try:
-                saved = json.loads(report.read_text())
-                status = saved.get("status")
-                reason = (saved.get("result") or {}).get("reason")
-            except (OSError, ValueError):
-                pass
         with log.open("a") as out:
-            out.write(f"=== {stamp()} exit {code}, status {status}, reason {reason}\n")
-        if status in FINAL:
-            return 0
-        if reason in {"budget", "advance_limit", "operator_pause"}:
-            return 0
-        if manifest is None and code != 0:
-            with log.open("a") as out:
+            if manifest is None:
                 out.write("=== no manifest was saved, so there is nothing to resume\n")
-            return 1
-        time.sleep(args.delay)
+                return 1
+            try:
+                saved = fresh_report(Path(manifest), attempt_id)
+            except FileNotFoundError:
+                out.write(f"=== exit {code}; report or manifest missing\n")
+                if code == 0:
+                    return 1
+            except (KeyError, OSError, TypeError, ValueError):
+                out.write(f"=== exit {code}; stale, unreadable or mismatched attempt report\n")
+                return 1
+            else:
+                status = saved["status"]
+                reason = (saved.get("result") or {}).get("reason")
+                out.write(f"=== {stamp()} exit {code}, status {status}, reason {reason}\n")
+                if saved.get("environment_healthy") is not True or status in {
+                    "invalid",
+                    "incomplete",
+                }:
+                    return 1
+                if status == "completed":
+                    return 0 if code == 0 else 1
+                if status == "paused":
+                    if reason == "budget":
+                        return 0 if code == 3 else 1
+                    if reason in {"advance_limit", "operator_pause"}:
+                        return 0 if code == 0 else 1
+        if attempt < args.retries:
+            time.sleep(args.delay)
     return 1
 
 

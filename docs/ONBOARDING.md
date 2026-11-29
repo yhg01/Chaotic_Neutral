@@ -127,10 +127,10 @@ Notes:
   - **Always use a new NAME.** If `.local/overnight/NAME.json` exists, it resumes that old run
     and ignores the other flags. `ls .local/overnight/*.json` shows the names that are taken.
   - Give each new run a new `--campaign` UUID and a `--budget-usd` ceiling.
-  - It restarts the run after a crash or a provider outage. It does not retry a first start
-    that fails before the `Resume:` line is in the log. After a resume, an attempt that fails
-    before it saves a new report can also end the supervisor with exit code 0. So read the
-    end of the log after each start.
+  - It retries a provider outage or a crash with a manifest and no report. Each attempt logs
+    its invocation ID. The supervisor checks that the saved report names that attempt and
+    the manifest's run ID. A stale report, an unhealthy environment, or a failed first start
+    without a manifest ends supervision with a failure status.
   - It stops at the end of the week, at the budget ceiling, on a pause, or on an invalid result.
     It also stops after 40 restarts.
   - It runs in the foreground. To keep it going after the terminal closes, start it with

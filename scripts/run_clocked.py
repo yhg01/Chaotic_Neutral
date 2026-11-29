@@ -616,6 +616,7 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         invocation = await begin_trial(
             runtime.pool, run_id, profile="clocked", configuration=config, root=ROOT
         )
+        print(f"Attempt: {invocation}", flush=True)
         printer = asyncio.create_task(
             _progress(runtime.pool, run_id, clock_config, args.progress_seconds, binding)
         )
@@ -649,6 +650,7 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
             runtime.pool, run_id, invocation, root=ROOT, returned_report=execution_error is None
         )
         report = await clock_report(runtime.pool, run_id, clock_config)
+        report["attempt_id"] = str(invocation)
         report["execution_error"] = execution_error
         if execution_error:
             report["environment_healthy"] = False

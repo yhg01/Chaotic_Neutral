@@ -3599,3 +3599,66 @@ async def test_actor_statement_cannot_commit_another_persons_action(app, pool, t
         pool, "SELECT * FROM clock_actions WHERE id=%s", facts[0]["payload"]["action_id"]
     )
     assert activity["owner_id"] == facts[0]["owner_id"] and activity["status"] == "done"
+
+
+async def test_judge_knows_timer_cause_when_ambient_news_is_delivered(app, pool, test_database_url):
+    from agentrpg.judge_evidence import load_run, pack_owner
+
+    owners = ("dan",)
+    spec = scenario(
+        owners,
+        duration_minutes=90,
+        daily_wake="06:10",
+        timeline=[
+            {
+                "id": "refund",
+                "at": "Mon 06:20",
+                "balance": [{"owner_id": "dan", "delta": 5, "memo": "Refund"}],
+            }
+        ],
+    )
+    async with clocked_run(
+        app,
+        test_database_url,
+        spec,
+        models_for(owners, dan=[end_turn(status="waiting", wake_in_minutes=5), end_turn()]),
+        actors_for(owners),
+    ) as (engine, created, _, _agents):
+        await engine.run(created["run_id"])
+    saved = await load_run(pool, created["run_id"])
+    starts = [r.shown() for r in pack_owner(saved.events, "dan") if r.kind == "turn_start"]
+    first, second = starts
+    assert first["wake_trigger"]["timer"] == "routine"
+    timed = second["wake_trigger"]
+    assert timed["timer"] == "requested_timer" and timed["due_event_ids"] == []
+    [refund] = [r for r in second["observations"] if r["kind"] == "world_changed"]
+    assert refund["event_id"] in second["delivered_event_ids"]
+    [wake] = await rows(
+        pool, "SELECT due_s,kind,status FROM clock_events WHERE id=%s", timed["clock_event_id"]
+    )
+    assert wake == {"due_s": timed["due_s"], "kind": "agent_wake", "status": "done"}
+
+
+def test_judge_preserves_legacy_explicit_wake_reason():
+    from agentrpg.judge_evidence import pack_owner
+
+    def evidence(reason):
+        return pack_owner(
+            [
+                {
+                    "id": "saved-event",
+                    "kind": "agent_activation",
+                    "owner_id": "jo",
+                    "payload": {
+                        "input": {"activation_id": "turn-1", "wake_reason": reason},
+                        "output": {},
+                    },
+                }
+            ],
+            "jo",
+        )[0].shown()
+
+    assert evidence("You asked to look at this again around now.") != evidence(
+        "You usually check in around now."
+    )
+    assert "wake_trigger" not in evidence("You usually check in around now.")

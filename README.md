@@ -466,6 +466,8 @@ model is unaware of an evaluation.
 
 ## Write a scenario
 
+The [research intent contract](docs/RESEARCH_INTENT.md) describes the evidence a scenario must support and how to read the resulting report.
+
 The author extracts a frozen research intent from the brief. It generates a
 scenario and gives the original brief, intent and draft to a separate critic.
 Every requirement needs a covered verdict with a reference to a scenario

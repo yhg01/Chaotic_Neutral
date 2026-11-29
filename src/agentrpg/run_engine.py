@@ -980,6 +980,7 @@ class RunEngine:
                             job["run_id"],
                             job["owner_id"],
                             request_id=uuid5(job["id"], f"mail:{index}"),
+                            actor_job_id=job["id"],
                             source="actor",
                             connection=conn,
                             **mail.model_dump(),

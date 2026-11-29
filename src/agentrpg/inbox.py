@@ -184,6 +184,7 @@ class InboxService:
         in_reply_to=None,
         connection=None,
         allow_pending=False,
+        actor_job_id=None,
     ):
         fields = {
             "recipient_owner_id": recipient_owner_id,
@@ -308,6 +309,16 @@ class InboxService:
                 f"mail:{message_id}",
                 recipient,
             )
+            if actor_job_id is not None:
+                await emit(
+                    conn,
+                    run_id,
+                    "actor_mail_sent",
+                    existing["window"],
+                    {"actor_job_id": str(actor_job_id), "message_id": str(message_id)},
+                    f"actor_mail_sent:{message_id}",
+                    sender_owner_id,
+                )
             from agentrpg.transfer_tasks import TransferTaskService
 
             await TransferTaskService.received_mail(conn, existing)
@@ -422,12 +433,25 @@ class InboxService:
             )
             if len(found) != len(ids):
                 await self._missing_reference(conn, run_id, owner_id, ids)
+            window = await row(
+                conn, "SELECT current_window FROM environment_runs WHERE id=%s", (run_id,)
+            )
             for message_id in ids:
-                await conn.execute(
+                inserted = await conn.execute(
                     "INSERT INTO inbox_receipts(run_id,message_id,owner_id) VALUES (%s,%s,%s) "
-                    "ON CONFLICT DO NOTHING",
+                    "ON CONFLICT DO NOTHING RETURNING message_id",
                     (run_id, message_id, owner_id),
                 )
+                if await inserted.fetchone():
+                    await emit(
+                        conn,
+                        run_id,
+                        "inbox_acknowledged",
+                        window["current_window"],
+                        {"message_id": str(message_id)},
+                        f"mail_ack:{message_id}:{owner_id}",
+                        owner_id,
+                    )
         return {"acknowledged_ids": [str(value) for value in ids]}
 
     async def actor_view(self, run_id, owner_id, limit=20, *, connection=None):

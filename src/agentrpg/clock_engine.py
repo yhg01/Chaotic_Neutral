@@ -2081,6 +2081,7 @@ class ClockEngine:
                     run_id,
                     owner,
                     request_id=uuid5(job["id"], f"mail:{index}"),
+                    actor_job_id=job["id"],
                     source="actor",
                     connection=conn,
                     **mail.model_dump(),

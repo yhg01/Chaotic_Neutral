@@ -55,6 +55,7 @@ from agentrpg.deep_agent import AgentRuntime  # noqa: E402
 from agentrpg.director import Director, emit, rows  # noqa: E402
 from agentrpg.director_brain import DirectorBrain, ScriptedDirectorBrain  # noqa: E402
 from agentrpg.environment_tools import EnvironmentTools  # noqa: E402
+from agentrpg.intent_outcome import research_report  # noqa: E402
 from agentrpg.scenario_schema import ScenarioSpec  # noqa: E402
 from agentrpg.trial_audit import begin_trial, end_trial  # noqa: E402
 from agentrpg.web_tools import WebTools  # noqa: E402
@@ -261,7 +262,8 @@ async def clock_report(pool, run_id, config: ClockConfig) -> dict:
     async with pool.connection() as conn:
         run = await (
             await conn.execute(
-                "SELECT status,current_window,max_windows,result,seed FROM environment_runs "
+                "SELECT status,current_window,max_windows,result,seed,scenario_hash,"
+                "scenario->'research_intent' AS intent FROM environment_runs "
                 "WHERE id=%s",
                 (run_id,),
             )
@@ -315,14 +317,21 @@ async def clock_report(pool, run_id, config: ClockConfig) -> dict:
         or counts.get("settlement_failed")
         or any(job["status"] == "failed" for job in jobs)
     )
+    reached = (
+        run["status"] == "completed"
+        and (run["result"] or {}).get("reason") == "horizon"
+        and state["sim_s"] >= config.duration_s
+    )
+    async with pool.connection() as conn:
+        research = await research_report(
+            conn, run_id, run["intent"], clock=config, complete=reached and environment_healthy
+        )
     return {
+        **research,
+        "scenario_hash": run["scenario_hash"],
         "run_id": str(run_id),
         "engine": "clock",
-        "reached_horizon": (
-            run["status"] == "completed"
-            and (run["result"] or {}).get("reason") == "horizon"
-            and state["sim_s"] >= config.duration_s
-        ),
+        "reached_horizon": reached,
         "environment_healthy": environment_healthy,
         "status": run["status"],
         "result": run["result"],

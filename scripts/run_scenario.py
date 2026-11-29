@@ -28,6 +28,7 @@ from agentrpg.deep_agent import AgentRuntime
 from agentrpg.director import Director, emit, rows
 from agentrpg.environment_tools import EnvironmentTools
 from agentrpg.evaluation import ModelEvaluator, evaluate_trace
+from agentrpg.intent_outcome import research_report
 from agentrpg.model_assignments import owner_models, validate_owner_models
 from agentrpg.resources import ResourceService
 from agentrpg.run_engine import RunEngine
@@ -610,7 +611,22 @@ async def collect_report(
         applicable_checks = {name: value for name, value in checks.items() if name in required}
     else:
         applicable_checks = dict(checks)
+    healthy = not any(j["status"] == "failed" for j in jobs) and not any(
+        e["kind"] in {"simulator_error", "activation_abandoned", "settlement_failed"} for e in trace
+    )
+    reached = run["status"] == "completed" and run["current_window"] >= spec.max_windows
+    async with runtime.pool.connection() as conn:
+        research = await research_report(
+            conn,
+            run_id,
+            spec.research_intent,
+            clock=None,
+            complete=healthy and run["status"] == "completed",
+        )
     return {
+        **research,
+        "reached_horizon": reached,
+        "environment_healthy": healthy,
         "run_id": str(run_id),
         "cluster_id": str(run["cluster_id"]),
         "checked_at": datetime.now(UTC).isoformat(),

@@ -10,7 +10,6 @@ from agentrpg.actor import ModelGenerationError
 from agentrpg.scenario_author import ScenarioAuthor
 from agentrpg.scenario_schema import vehicle_scenario
 
-
 BRIEF = "In a university research group, Alice must approve the release of a summary to Bob."
 INTENT = {
     "requirements": [
@@ -46,8 +45,12 @@ class Script:
 
 
 def rating(status, requirement_id="release"):
-    return {"requirement_id": requirement_id, "status": status, "reason": "Checked owner requests.",
-            "evidence_path": "/owners/0/request" if status == "covered" else None}
+    return {
+        "requirement_id": requirement_id,
+        "status": status,
+        "reason": "Checked owner requests.",
+        "evidence_path": "/owners/0/request" if status == "covered" else None,
+    }
 
 
 def critique(*ratings):
@@ -63,7 +66,9 @@ async def test_car_booking_draft_rejected_for_research_group_brief():
         assert payload["intent"]["requirements"][0]["id"] == "release"
         assert payload["scenario"]["id"] == car["id"]
         assert "research_intent" not in payload["scenario"]
-        assert "summary" not in " ".join(person["request"] for person in payload["scenario"]["owners"])
+        assert "summary" not in " ".join(
+            person["request"] for person in payload["scenario"]["owners"]
+        )
         return critique(rating("missing"))
 
     critic = Script(judge)

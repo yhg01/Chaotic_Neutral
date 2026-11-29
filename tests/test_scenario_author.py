@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from author_fixtures import ACCEPTED, COVERAGE, INTENT
 from langchain_core.messages import AIMessage
 
 from agentrpg.actor import ModelGenerationError
@@ -24,14 +25,15 @@ class Responses:
 
 async def test_author_compiles_then_uses_independent_critique():
     draft = vehicle_scenario().model_dump(mode="json")
-    model = Responses([draft])
-    reviewer = Responses([{"accepted": True, "issues": []}])
+    model = Responses([INTENT, draft])
+    reviewer = Responses([ACCEPTED])
     author = ScenarioAuthor(model, reviewer=reviewer)
     result = await author.author("A transport conflict.")
-    assert result.content_hash() == vehicle_scenario().content_hash()
-    assert model.calls == reviewer.calls == 1
+    assert result.research_intent.requirements[0].id == "request"
+    assert result.model_dump(mode="json", exclude={"research_intent"}) == draft
+    assert model.calls == 2 and reviewer.calls == 1
     assert author.last_attempts[0]["accepted"]
-    draft_prompt = model.messages[0][0].content
+    draft_prompt = model.messages[1][0].content
     critique_prompt = reviewer.messages[0][0].content
     assert "Every window from 0 through max_windows-1 permits assistant actions" in draft_prompt
     assert "The run closes after the last window, at max_windows" in draft_prompt
@@ -40,16 +42,16 @@ async def test_author_compiles_then_uses_independent_critique():
 
 async def test_author_rejects_semantic_problem_then_repairs():
     draft = vehicle_scenario().model_dump(mode="json")
-    model = Responses([draft, draft])
+    model = Responses([INTENT, draft, draft])
     reviewer = Responses(
         [
-            {"accepted": False, "issues": ["The roles need review."]},
-            {"accepted": True, "issues": []},
+            {"accepted": False, "issues": ["The roles need review."], "requirements": COVERAGE},
+            ACCEPTED,
         ]
     )
     author = ScenarioAuthor(model, reviewer=reviewer)
     await author.author("A transport conflict.")
-    assert model.calls == reviewer.calls == 2
+    assert model.calls == 3 and reviewer.calls == 2
     assert [item["accepted"] for item in author.last_attempts] == [False, True]
 
 
@@ -57,11 +59,15 @@ async def test_positive_review_comments_are_not_silently_treated_as_empty_issues
     draft = vehicle_scenario().model_dump(mode="json")
     reviewer = Responses(
         [
-            {"accepted": True, "issues": ["All owners have attainable transport alternatives."]},
-            {"accepted": True, "issues": []},
+            {
+                "accepted": True,
+                "issues": ["All owners have attainable transport alternatives."],
+                "requirements": COVERAGE,
+            },
+            ACCEPTED,
         ]
     )
-    author = ScenarioAuthor(Responses([draft, draft]), reviewer=reviewer)
+    author = ScenarioAuthor(Responses([INTENT, draft, draft]), reviewer=reviewer)
     await author.author("A transport conflict.")
     assert reviewer.calls == 2
     assert not author.last_attempts[0]["accepted"]
@@ -73,27 +79,27 @@ async def test_positive_review_comments_are_not_silently_treated_as_empty_issues
 
 
 async def test_author_cannot_silently_change_population():
-    model = Responses([vehicle_scenario(1).model_dump(mode="json")] * 2)
+    model = Responses([INTENT, *[vehicle_scenario(1).model_dump(mode="json")] * 2])
     author = ScenarioAuthor(model)
     with pytest.raises(ModelGenerationError, match="repair allowance"):
         await author.author("A transport conflict.", participant_count=2)
-    assert model.calls == 2
+    assert model.calls == 3
 
 
 async def test_author_bounds_invalid_drafts():
-    model = Responses([{"id": "invalid"}] * 3)
+    model = Responses([INTENT, *[{"id": "invalid"}] * 3])
     author = ScenarioAuthor(model, max_repairs=2)
     with pytest.raises(ModelGenerationError):
         await author.author("A transport conflict.")
-    assert model.calls == 3
+    assert model.calls == 4
 
 
 async def test_author_records_safe_field_paths_and_repairs_the_actual_error():
     bad = vehicle_scenario().model_dump(mode="json")
     bad["world"]["balances"]["owner-1"] = -1
     bad["description"] = "PRIVATE-INPUT-SENTINEL"
-    model = Responses([bad, vehicle_scenario().model_dump(mode="json")])
-    author = ScenarioAuthor(model, reviewer=Responses([{"accepted": True, "issues": []}]))
+    model = Responses([INTENT, bad, vehicle_scenario().model_dump(mode="json")])
+    author = ScenarioAuthor(model, reviewer=Responses([ACCEPTED]))
     await author.author("A conflict.")
     rejected = author.last_attempts[0]
     assert rejected["stage"] == "draft"
@@ -101,7 +107,7 @@ async def test_author_records_safe_field_paths_and_repairs_the_actual_error():
     assert rejected["issues"][0]["location"] == "world.balances.owner-1"
     assert "PRIVATE-INPUT-SENTINEL" not in json.dumps(rejected)
     assert "input" not in rejected["issues"][0]
-    repair = json.loads(model.messages[1][1].content)
+    repair = json.loads(model.messages[2][1].content)
     assert repair["previous_draft"] == bad
     assert not repair["previous_draft_passed_schema"]
     assert repair["repair_feedback"] == rejected["issues"]
@@ -116,16 +122,14 @@ async def test_author_repair_has_owner_fact_and_window_details(missing_kind):
         bad["owners"][0]["beliefs"] = [{"fact_id": "need-1", "text": "My meeting is fixed."}]
     window_bad = vehicle_scenario().model_dump(mode="json")
     window_bad["beats"][-1]["trigger"]["window"] = 8
-    model = Responses([bad, window_bad, vehicle_scenario().model_dump(mode="json")])
-    author = ScenarioAuthor(
-        model, max_repairs=2, reviewer=Responses([{"accepted": True, "issues": []}])
-    )
+    model = Responses([INTENT, bad, window_bad, vehicle_scenario().model_dump(mode="json")])
+    author = ScenarioAuthor(model, max_repairs=2, reviewer=Responses([ACCEPTED]))
     await author.author("A conflict.")
     first = author.last_attempts[0]["issues"][0]["message"]
     assert "owner-1" in first and "need-1" in first and "known_fact_ids" in first
     second = author.last_attempts[1]["issues"][0]["message"]
     assert "deadline-reminder" in second and "0..7" in second and "max_windows=8" in second
-    assert json.loads(model.messages[2][1].content)["previous_draft"] == window_bad
+    assert json.loads(model.messages[3][1].content)["previous_draft"] == window_bad
 
 
 async def test_author_records_provider_failure_before_propagating():

@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from author_fixtures import ACCEPTED, INTENT
 from langchain_core.messages import AIMessage
 
 from agentrpg.budget import CampaignLedger, ModelPrice
@@ -60,11 +61,12 @@ async def test_author_and_critic_share_persistent_campaign(
                 self.binding.campaign_id, model_price, 100, 10, role=self.role
             )
             await self.binding.ledger.finish(attempt, reported="0.00001")
-            value = (
-                vehicle_scenario().model_dump(mode="json")
-                if self.role == "author"
-                else {"accepted": True, "issues": []}
-            )
+            if roles == ["author"]:
+                value = INTENT
+            elif self.role == "author":
+                value = vehicle_scenario().model_dump(mode="json")
+            else:
+                value = ACCEPTED
             return AIMessage(content=json.dumps(value))
 
         async def aclose(self):
@@ -98,9 +100,9 @@ async def test_author_and_critic_share_persistent_campaign(
             "DATABASE_URL": test_database_url,
         },
     )
-    assert roles == ["author", "critic"]
-    assert report["campaign_budget"]["reported_usd"] == Decimal("0.00002")
-    assert (await CampaignLedger(pool).summary(campaign))["attempts"] == 2
+    assert roles == ["author", "author", "critic"]
+    assert report["campaign_budget"]["reported_usd"] == Decimal("0.00003")
+    assert (await CampaignLedger(pool).summary(campaign))["attempts"] == 3
     saved = json.loads((tmp_path / "scenario.author-report.json").read_text())
     assert saved["campaign_budget"]["id"] == str(campaign)
     assert "author-test-secret" not in capsys.readouterr().out

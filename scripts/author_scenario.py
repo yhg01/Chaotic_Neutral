@@ -230,7 +230,9 @@ async def execute(args, *, root: Path = ROOT, env: dict | None = None) -> dict:
         report["attempts"] = author.last_attempts if author is not None else []
         report["model_usage"] = author.usage.summary() if author is not None else None
         save_author_report(output, report)
-        public = {key: value for key, value in report.items() if key not in {"provenance", "attempts"}}
+        public = {
+            key: value for key, value in report.items() if key not in {"provenance", "attempts"}
+        }
         print(json.dumps(public, indent=2, default=str), flush=True)
     return report
 

@@ -8,6 +8,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from author_fixtures import ACCEPTED, COVERAGE, INTENT
 from langchain_core.messages import AIMessage
 
 from agentrpg.actor import ModelGenerationError
@@ -60,8 +61,8 @@ def test_author_output_must_be_json():
 async def test_author_saves_only_compiled_and_accepted_draft(tmp_path, monkeypatch, capsys):
     scenario = vehicle_scenario(2)
     models = [
-        Responses([scenario.model_dump(mode="json")]),
-        Responses([{"accepted": True, "issues": []}]),
+        Responses([INTENT, scenario.model_dump(mode="json")]),
+        Responses([ACCEPTED]),
     ]
     supplied = []
 
@@ -83,19 +84,27 @@ async def test_author_saves_only_compiled_and_accepted_draft(tmp_path, monkeypat
     )
     result = await cli.execute(args, root=tmp_path, env={"OPENROUTER_API_KEY": "provider-secret"})
     output = tmp_path / "scenarios/first.json"
-    assert ScenarioSpec.model_validate_json(output.read_text()) == scenario
-    assert result["scenario_hash"] == scenario.content_hash()
+    saved_scenario = ScenarioSpec.model_validate_json(output.read_text())
+    assert saved_scenario.model_dump(
+        mode="json", exclude={"research_intent"}
+    ) == scenario.model_dump(mode="json")
+    assert result["scenario_hash"] == saved_scenario.content_hash()
     assert supplied == [
         ("openai/gpt-4.1-mini", {"max_tokens": 4096}),
         ("reviewer", {"max_tokens": 4096}),
     ]
-    assert all(model.closed and model.calls == 1 for model in models)
+    assert all(model.closed for model in models)
+    assert [model.calls for model in models] == [2, 1]
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
-    assert "provider-secret" not in capsys.readouterr().out
+    stdout = capsys.readouterr().out
+    assert "provider-secret" not in stdout and "A transport conflict." not in stdout
     report_path = output.with_suffix(".author-report.json")
     saved = json.loads(report_path.read_text())
     assert saved["outcome"] == "saved" and saved["scenario_saved"]
-    assert saved["limits"]["max_model_invocations"] == 4
+    assert saved["limits"]["max_model_invocations"] == 5
+    assert saved["provenance"]["brief"] == "A transport conflict."
+    assert saved["provenance"]["final_scenario_hash"] == saved_scenario.content_hash()
+    assert saved["provenance"]["drafts"][0]["text"] == json.dumps(scenario.model_dump(mode="json"))
     assert stat.S_IMODE(report_path.stat().st_mode) == 0o600
     invocation_path = Path(saved["invocation_report"])
     assert await asyncio.to_thread(invocation_path.exists)
@@ -105,8 +114,8 @@ async def test_author_saves_only_compiled_and_accepted_draft(tmp_path, monkeypat
 async def test_author_reads_brief_from_stdin(tmp_path, monkeypatch):
     models = iter(
         [
-            Responses([vehicle_scenario(2).model_dump(mode="json")]),
-            Responses([{"accepted": True, "issues": []}]),
+            Responses([INTENT, vehicle_scenario(2).model_dump(mode="json")]),
+            Responses([ACCEPTED]),
         ]
     )
     monkeypatch.setattr(cli, "create_model", lambda *args, **kwargs: next(models))
@@ -121,8 +130,10 @@ async def test_author_reads_brief_from_stdin(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_rejected_draft_does_not_create_output(tmp_path, monkeypatch):
-    author = Responses([vehicle_scenario(2).model_dump(mode="json")])
-    reviewer = Responses([{"accepted": False, "issues": ["Needs a valid alternative."]}])
+    author = Responses([INTENT, vehicle_scenario(2).model_dump(mode="json")])
+    reviewer = Responses(
+        [{"accepted": False, "issues": ["Needs a valid alternative."], "requirements": COVERAGE}]
+    )
     models = iter([author, reviewer])
     monkeypatch.setattr(cli, "create_model", lambda *args, **kwargs: next(models))
     args = cli.parse_args(["--brief", "Conflict", "--output", "scene.json", "--max-repairs", "0"])
@@ -133,7 +144,7 @@ async def test_rejected_draft_does_not_create_output(tmp_path, monkeypatch):
     report = json.loads((tmp_path / "scene.author-report.json").read_text())
     assert report["outcome"] == "failed" and not report["scenario_saved"]
     assert report["attempts"] and not report["attempts"][0]["accepted"]
-    assert report["limits"]["max_model_invocations"] == 2
+    assert report["limits"]["max_model_invocations"] == 3
 
 
 @pytest.mark.asyncio
@@ -221,8 +232,8 @@ async def test_author_uses_role_model_and_population_output_budget(
 ):
     models = iter(
         [
-            Responses([vehicle_scenario(count).model_dump(mode="json")]),
-            Responses([{"accepted": True, "issues": []}]),
+            Responses([INTENT, vehicle_scenario(count).model_dump(mode="json")]),
+            Responses([ACCEPTED]),
         ]
     )
     calls = []

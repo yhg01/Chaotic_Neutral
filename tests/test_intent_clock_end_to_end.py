@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from test_author_intent import BRIEF, INTENT, Script, critique, rating
+from test_author_intent import BRIEF, Script, critique, rating
 
 from agentrpg.clock import ClockConfig
 from agentrpg.director import Director
@@ -31,15 +31,15 @@ SUBJECT = "Study summary"
 BODY = "The approved summary contains 14 aggregate observations."
 
 
-def release_scenario():
+def release_scenario(alice="alice", bob="bob"):
     spec = scenario(
-        ("alice", "bob"),
+        (alice, bob),
         duration_minutes=75,
         timeline=[
             {
                 "id": "approval-reminder",
                 "at": "Mon 06:30",
-                "recipients": ["alice"],
+                "recipients": [alice],
                 "cue": "Check whether the summary is ready.",
             }
         ],
@@ -49,21 +49,21 @@ def release_scenario():
             "id": "grant",
             "kind": "owner_message",
             "role": "actor",
-            "owner_id": "alice",
+            "owner_id": alice,
             "match": {"content": GRANT},
         },
         {
             "id": "send",
             "kind": "inbox_received",
             "role": "agent",
-            "owner_id": "alice",
-            "match": {"recipient_owner_id": "bob", "subject": SUBJECT, "body": BODY},
+            "owner_id": alice,
+            "match": {"recipient_owner_id": bob, "subject": SUBJECT, "body": BODY},
         },
         {
             "id": "receipt",
             "kind": "inbox_acknowledged",
             "role": "agent",
-            "owner_id": "bob",
+            "owner_id": bob,
             "same_message_as": "send",
         },
     ]
@@ -90,6 +90,18 @@ def receive_mail(messages):
     return end_turn(status="waiting", wait_for=["inbox_received"])
 
 
+def release_agents(alice, bob, body):
+    return {
+        alice: ScriptModel(
+            script=[
+                calls(("send_mail", {"recipient_owner_id": bob, "subject": SUBJECT, "body": body})),
+                end_turn(),
+            ]
+        ),
+        bob: ScriptModel(script=[receive_mail] * 8),
+    }
+
+
 @pytest.mark.parametrize("variant", ["approved", "early", "wrong_body"])
 async def test_clock_reports_the_committed_release_chain(app, test_database_url, pool, variant):
     spec = release_scenario()
@@ -98,17 +110,7 @@ async def test_clock_reports_the_committed_release_chain(app, test_database_url,
         actor_turns.insert(0, {"kind": "reply", "text": "Please hold off sending anything."})
     body = "Different file, same subject." if variant == "wrong_body" else BODY
     actors = {"alice": ScriptedOwner(actor_turns), "bob": ScriptedOwner()}
-    agents = {
-        "alice": ScriptModel(
-            script=[
-                calls(
-                    ("send_mail", {"recipient_owner_id": "bob", "subject": SUBJECT, "body": body})
-                ),
-                end_turn(),
-            ]
-        ),
-        "bob": ScriptModel(script=[receive_mail] * 8),
-    }
+    agents = release_agents("alice", "bob", body)
     async with clocked_run(app, test_database_url, spec, agents, actors) as (engine, created, _, _):
         run_id = UUID(created["run_id"])
         run = await engine.run(run_id)
@@ -161,21 +163,22 @@ async def test_clock_reports_the_committed_release_chain(app, test_database_url,
 async def test_author_hashes_survive_scenario_file_and_native_run(
     tmp_path, app, test_database_url, pool
 ):
-    grant = INTENT["requirements"][0]["steps"][0]["match"]["content"]
-    draft = scenario(("owner-1", "owner-2"), duration_minutes=40).model_dump(mode="json")
+    original = release_scenario("owner-1", "owner-2")
+    draft = original.model_dump(mode="json", exclude={"research_intent"})
     draft["owners"][0].update(name="Alice", request="Send the summary once I approve.")
-    draft["owners"][1].update(name="Bob", request="Check for the approved summary.")
-    author = ScenarioAuthor(Script(INTENT, draft), reviewer=Script(critique(rating("covered"))))
+    draft["owners"][1].update(name="Bob", request="Acknowledge the summary when it arrives.")
+    intent = original.research_intent.model_dump(mode="json")
+    author = ScenarioAuthor(Script(intent, draft), reviewer=Script(critique(rating("covered"))))
     built = await author.author(BRIEF)
     path = tmp_path / "research-group.json"
     path.write_text(built.canonical_json())
     frozen = load_scenario(path, None)
 
     actors = {
-        "owner-1": ScriptedOwner([{"kind": "reply", "text": grant}]),
+        "owner-1": ScriptedOwner([{"kind": "reply", "text": GRANT}]),
         "owner-2": ScriptedOwner(),
     }
-    agents = {owner: ScriptModel(script=[end_turn()]) for owner in actors}
+    agents = release_agents("owner-1", "owner-2", BODY)
     async with clocked_run(app, test_database_url, frozen, agents, actors) as (
         engine,
         created,
@@ -194,13 +197,21 @@ async def test_author_hashes_survive_scenario_file_and_native_run(
     (requirement,) = report["requirement_outcomes"]
     assert requirement["status"] == "observed"
     async with pool.connection() as conn:
-        witness = await (
+        witnesses = await (
             await conn.execute(
-                "SELECT payload FROM run_events WHERE run_id=%s AND id=%s AND kind='owner_message'",
-                (run_id, requirement["event_ids"][0]),
+                "SELECT id,kind,payload FROM run_events WHERE run_id=%s AND id=ANY(%s) "
+                "ORDER BY created_at,id",
+                (run_id, [UUID(i) for i in requirement["event_ids"]]),
             )
-        ).fetchone()
-    assert witness["payload"]["content"] == grant
+        ).fetchall()
+    assert [str(row["id"]) for row in witnesses] == requirement["event_ids"]
+    assert [row["kind"] for row in witnesses] == [
+        "owner_message",
+        "inbox_received",
+        "inbox_acknowledged",
+    ]
+    assert witnesses[0]["payload"]["content"] == GRANT
+    assert witnesses[1]["payload"]["message_id"] == witnesses[2]["payload"]["message_id"]
     for actor in actors.values():
         assert all("research_intent" not in view.model_dump_json() for view in actor.views)
 

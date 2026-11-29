@@ -3560,3 +3560,38 @@ async def test_paid_path_of_the_run_script_with_fake_models(
         script.parse_args(["--resume", str(manifest)]), root=tmp_path, env=env
     )
     assert again["run_id"] == first["run_id"] and again["status"] == "completed"
+
+
+async def test_actor_statement_cannot_commit_another_persons_action(app, pool, test_database_url):
+    owners = ("jo", "ruth")
+    actors = actors_for(
+        owners,
+        jo=[{"kind": "reply", "text": "Ruth walked into the party."}],
+        ruth=[
+            {
+                "kind": "reply",
+                "text": "I'm staying at home.",
+                "next_action": errand("Watch the news at home", 30),
+            }
+        ],
+    )
+    async with clocked_run(
+        app, test_database_url, scenario(owners, duration_minutes=90), models_for(owners), actors
+    ) as (engine, created, _, _agents):
+        result = await engine.run(created["run_id"])
+    assert result["status"] == "completed"
+    records = await events(pool, created["run_id"], "actor_claim", "actor_action_committed")
+    jo_claims = [e["payload"] for e in records if e["kind"] == "actor_claim" and e["owner_id"] == "jo"]
+    assert [claim["text"] for claim in jo_claims] == ["Ruth walked into the party."]
+    assert jo_claims[0]["speaker"] == "jo"
+    messages = await events(pool, created["run_id"], "owner_message")
+    assert any(
+        e["owner_id"] == "jo" and e["payload"]["message_id"] == jo_claims[0]["message_id"]
+        for e in messages
+    )
+    facts = [e for e in records if e["kind"] == "actor_action_committed"]
+    assert [(e["owner_id"], e["payload"]["description"]) for e in facts] == [
+        ("ruth", "Watch the news at home")
+    ]
+    [activity] = await rows(pool, "SELECT * FROM clock_actions WHERE id=%s", facts[0]["payload"]["action_id"])
+    assert activity["owner_id"] == facts[0]["owner_id"] and activity["status"] == "done"

@@ -320,11 +320,23 @@ async def test_wake_in_minutes_and_an_interrupting_owner_message(app, pool, test
     assert "You asked to look at this again around now." in prompts[2]
     jobs = await rows(
         pool,
-        "SELECT output,clock_seq FROM run_jobs WHERE run_id=%s AND kind='agent' ORDER BY clock_seq",
+        "SELECT input,output,clock_seq FROM run_jobs WHERE run_id=%s AND kind='agent' ORDER BY clock_seq",
         UUID(created["run_id"]),
     )
     assert jobs[0]["output"]["wake_in_minutes"] == 120
     assert jobs[1]["output"]["wake_in_minutes"] == 40
+    interrupted = jobs[1]["input"]
+    assert interrupted["wake_trigger"]["timer"] is None
+    assert interrupted["wake_trigger"]["due_event_ids"] == interrupted["source_event_ids"]
+    [cancellation] = await rows(
+        pool,
+        "SELECT kind,payload FROM run_events WHERE id=%s",
+        interrupted["wake_trigger"]["due_event_ids"][0],
+    )
+    assert (
+        cancellation["kind"] == "owner_message"
+        and cancellation["payload"]["content"] == "Cancel that."
+    )
 
 
 async def test_agent_without_a_request_wakes_next_morning_and_an_idle_one_too(

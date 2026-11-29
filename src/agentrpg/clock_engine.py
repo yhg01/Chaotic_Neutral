@@ -2359,12 +2359,12 @@ class ClockEngine:
             return
         detail = action["detail"] or {}
         async with self.pool.connection() as conn, conn.transaction():
+            run = await self._locked_run(conn, ctx)
             finished = await conn.execute(
                 "UPDATE clock_actions SET status='done' WHERE id=%s AND status='active'",
                 (action["id"],),
             )
             if finished.rowcount and not (detail.get("default") or detail.get("replaced_by_world")):
-                run = await self._locked_run(conn, ctx)
                 await emit(
                     conn,
                     ctx.id,

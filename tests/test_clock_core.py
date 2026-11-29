@@ -320,8 +320,6 @@ def test_clock_allows_same_window_prerequisites_in_reverse_declaration_order():
     assert saved.content_hash() == spec.content_hash()
 
 
-
-
 def test_time_arithmetic_is_plain():
     assert parse_at("Mon 06:30", START) == 30
     assert parse_at("Monday 06:00", START) == 0

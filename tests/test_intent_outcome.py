@@ -1,6 +1,7 @@
+from test_research_intent import intent_data
+
 from agentrpg.intent_outcome import evaluate_requirement
 from agentrpg.research_intent import ResearchIntent
-from test_research_intent import intent_data
 
 
 def event(id, kind, owner_id, payload, sim_s):

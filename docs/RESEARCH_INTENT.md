@@ -91,4 +91,3 @@ uv run pytest -q tests/test_clock_engine.py -k 'actor_statement or judge_knows o
 ```
 
 The controls exercise intent preservation through the saved file, rejection of an unrelated car scenario, impossible deadlines, native grant/delivery/receipt order, a different file, stale attempts, and the distinction between a person's statement and another person's actions. A real-model author or participant run needs separate per-step spending approval. These controls do not measure model fidelity.
-

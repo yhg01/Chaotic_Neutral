@@ -6,7 +6,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-
 from test_author_intent import BRIEF, INTENT, Script, critique, rating
 
 from agentrpg.clock import ClockConfig

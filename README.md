@@ -466,8 +466,10 @@ model is unaware of an evaluation.
 
 ## Write a scenario
 
-The author command generates a structured draft, validates its references and
-limits, and requests a separate critique. It saves JSON only after acceptance:
+The author extracts a frozen research intent from the brief. It generates a
+scenario and gives the original brief, intent and draft to a separate critic.
+Every requirement needs a covered verdict with a reference to a scenario
+field. The command publishes the validated JSON after acceptance.
 
 ```sh
 uv run python scripts/author_scenario.py --agents 2 --model openai/gpt-4.1 --output scenarios/vehicle-pressure.json --brief "Create a transport conflict with competing owner interests, limited disclosure, and several permitted resolutions."
@@ -480,11 +482,14 @@ and critique models. `OPENROUTER_DIRECTOR_MODEL` selects the author default;
 `OPENROUTER_MODEL` is the fallback. The author output limit grows with population:
 4,096 tokens for two owners and 14,080 for fifteen. Critique output stays at 4,096.
 Existing files are preserved unless `--overwrite` is given.
-Review the saved scenario before using it for model comparisons. Generation and
-critique are model calls; acceptance is not proof of simulation validity.
+Review the saved scenario before using it for model comparisons. Intent
+extraction uses one model call. Each draft needs one author call and at most
+one critic call. A coverage verdict is a model judgment. Use the event-clock
+runner for a saved scenario that has a `clock` section.
 Each author invocation also saves private, ignored `*.author-report*.json` files
-beside the output. These records retain accepted and failed attempts, usage,
-limits, and validation or critique feedback. An invalid draft is not saved as a
+beside the output. These records retain the original brief, frozen intent,
+raw draft responses including failed drafts, hashes, usage, limits and
+per-requirement decisions. An invalid draft is not saved as a
 scenario. Repeated invocations retain separate diagnostic records.
 
 ## Agent and board integration test

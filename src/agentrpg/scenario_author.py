@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 
 from agentrpg.actor import ModelGenerationError, StructuredOutputError, generate_json
 from agentrpg.agent_model import UsageTracker
-from agentrpg.research_intent import ResearchIntent
+from agentrpg.research_intent import FIELDS, ResearchIntent
 from agentrpg.scenario_schema import Contract, Identifier, ScenarioSpec, Text
 
 
@@ -52,7 +52,7 @@ def _has_evidence(scenario: dict, path: str | None) -> bool:
 
 
 class ScenarioCritique(Contract):
-    requirements: tuple[RequirementReview, ...] = Field(max_length=128)
+    requirements: tuple[RequirementReview, ...] = Field(max_length=32)
 
     accepted: bool = Field(
         description="True only when there are no blocking defects and issues is empty."
@@ -123,7 +123,13 @@ class ScenarioAuthor:
                 "the people in the brief. Do not guess missing permissions or weaker goals. "
                 "Fields in match refer to native event payloads. "
                 "Return requirements only, without a scenario or predicted outcomes.",
-                {"brief": brief, "participant_count": participant_count},
+                {
+                    "brief": brief,
+                    "participant_count": participant_count,
+                    "native_match_fields": {
+                        kind: sorted(fields) for kind, fields in FIELDS.items()
+                    },
+                },
                 timeout_seconds=self.timeout_seconds,
                 usage=self.usage,
             )

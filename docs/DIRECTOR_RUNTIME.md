@@ -137,7 +137,7 @@ repairs. `--model` selects the author model; `--reviewer-model` selects the mode
 used in a separate critique call. The author output limit is
 `min(16384, 4096 + 768 * (owner_count - 2))` tokens: 4,096 for two owners and
 14,080 for fifteen. Critique output stays at 4,096 tokens. Each call has a time limit. The
-command prints its usage and draft-attempt record. It preserves existing files
+command prints its usage and the path to its private report. It preserves existing files
 unless `--overwrite` is specified.
 
 To share the run campaign's ceiling, pass `--campaign UUID --budget-usd 30` to the
@@ -148,17 +148,20 @@ formats and verified prices.
 
 Every started author invocation saves a private `.author-report.json` summary
 beside the output, plus a separate file identified by its invocation UUID.
-These ignored records retain usage, limits, accepted attempts, and failure
-diagnostics. A schema error, invalid JSON, truncated output, rejected critique,
+These ignored records retain the brief, the frozen intent, raw draft outputs,
+their SHA-256 hashes, the accepted scenario hash, coverage decisions, usage
+and failure diagnostics. A schema error, invalid JSON, truncated output, rejected critique,
 provider error, and timeout have separate diagnostic categories. No invalid
 draft is published as a scenario. Repeating the command preserves the earlier
 invocation records.
 
-`ScenarioAuthor` proposes a `ScenarioSpec`. Pydantic validation checks identities,
-references, visibility, assets, balances, trigger bounds, and prerequisite cycles.
-A separate critique checks contradictions and meaning. Only an accepted, valid
-draft is saved. Read it before using it for comparisons. Model critique does not
-establish agreement with human judgment.
+`ScenarioAuthor` extracts one `ResearchIntent` and uses it for every draft and
+repair. The critic receives the original brief, that intent, and the scenario
+fields describing the world. It assigns each requirement a status of
+`covered`, `missing` or `contradicted`. Missing, duplicate or unknown
+requirement IDs, a negative rating or an unresolved evidence path block
+publication. The accepted scenario includes the frozen intent. A covered
+verdict is a semantic judgment. Review the saved scenario before comparisons.
 
 A run stores canonical scenario JSON and its content hash. Editing the source
 file changes a future run; it does not change a run already created. The runtime

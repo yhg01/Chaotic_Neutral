@@ -90,12 +90,18 @@ def _check_receipt(receipt: EvidenceStep, delivery: EvidenceStep) -> None:
 @dataclass(frozen=True)
 class _ToolStamp:
     tool: str
-    start_s: int
+    first_step: int
     next_s: int
     event_kind: str
 
 
-def _process_bound(step, lower, config, last_tool):
+def _process_bound(
+    step: EvidenceStep,
+    lower: int,
+    config: ClockConfig,
+    last_tool: dict[str, _ToolStamp],
+    prior_deadlines: list[int],
+) -> int:
     if step.role == "actor":
         return max(lower, price_actor(0, config))
     if step.role != "agent":
@@ -109,21 +115,25 @@ def _process_bound(step, lower, config, last_tool):
     tool = step.match.get("tool") if step.kind == "assistant_tool_call" else effects.get(step.kind)
     if not tool:
         return lower
+    first_step = len(prior_deadlines)
     previous = last_tool.get(step.owner_id)
     if previous:
-        # Successful effects precede the tool result at the same stamp, and one ack can cover a batch.
+        # Effects precede the call log at the same stamp. One acknowledgement can cover a batch.
         same_call = (
             previous.event_kind != "assistant_tool_call"
             and previous.tool == tool
-            and lower <= previous.start_s
+            and lower <= min(prior_deadlines[previous.first_step :])
             and (
                 (step.kind == "assistant_tool_call" and step.match.get("ok", True))
                 or (previous.event_kind == step.kind == "inbox_acknowledged")
             )
         )
-        lower = previous.start_s if same_call else max(lower, previous.next_s)
+        if same_call:
+            first_step = previous.first_step
+        else:
+            lower = max(lower, previous.next_s)
     duration = price_tool(tool_name(tool, NATURAL, clocked=True), config)
-    last_tool[step.owner_id] = _ToolStamp(tool, lower, lower + duration, step.kind)
+    last_tool[step.owner_id] = _ToolStamp(tool, first_step, lower + duration, step.kind)
     return lower
 
 
@@ -149,6 +159,7 @@ def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) 
         lower = 0
         previous = {}
         last_tool = {}
+        deadlines = []
         for step in requirement.steps:
             try:
                 _check_channel(spec, step, owners, tools)
@@ -166,7 +177,7 @@ def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) 
                         raise ValueError(f"no cue-emitting beat {step.after_beat!r}")
                     lower = max(lower, anchors[step.after_beat])
                 if config:
-                    lower = _process_bound(step, lower, config, last_tool)
+                    lower = _process_bound(step, lower, config, last_tool, deadlines)
                 if config and step.kind == "reservation_settled":
                     lower = max(lower, config.think_floor_s)
                     # The last, partial epoch settles at the horizon.
@@ -178,4 +189,5 @@ def check_research_intent(spec: ScenarioSpec, earliest_windows: dict[str, int]) 
                     raise ValueError(f"earliest possible time {lower} exceeds limit {deadline}")
             except ValueError as error:
                 raise ValueError(f"{requirement.id}/{step.id}: {error}") from None
+            deadlines.append(deadline)
             previous[step.id] = step

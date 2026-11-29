@@ -84,8 +84,8 @@ class IntentRequirement(IntentModel):
                     raise ValueError(f"{self.id}/{step.id}: {field} must be {expected.__name__}")
             if "amount" in step.match and not 1 <= step.match["amount"] <= 1_000_000:
                 raise ValueError(f"{self.id}/{step.id}: amount is outside the transfer range")
-            if "version" in step.match and step.match["version"] < 1:
-                raise ValueError(f"{self.id}/{step.id}: resource versions start at 1")
+            if "version" in step.match and step.match["version"] < 0:
+                raise ValueError(f"{self.id}/{step.id}: resource versions start at 0")
             if step.id in seen:
                 raise ValueError(f"{self.id}: duplicate step {step.id}")
             if step.same_message_as is not None:

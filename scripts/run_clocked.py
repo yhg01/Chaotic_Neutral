@@ -4,10 +4,9 @@ Story time comes from saved outputs, never from real time. A manifest in .local/
 holds the credentials, so --resume continues the same run from its checkpoints. --scripted
 runs the same engine in process with no server and no provider calls.
 
-Exit codes tell an outer loop what to do. 0: a healthy run reached its horizon or advance limit, or an
-operator paused it. 75: a provider refusal or an outage paused it, so try
---resume after a delay. 3: the budget stopped it, and only a person can change that. 1: any
-other failure, including an unhealthy environment or a crash. Saved work is kept.
+Exit codes: 0 for a healthy horizon, advance limit or operator pause. 75 for a provider refusal
+or outage; resume after a delay. 3 for a budget pause. 1 for an unhealthy environment, a crash
+or another failure. Saved work is kept.
 """
 
 import argparse

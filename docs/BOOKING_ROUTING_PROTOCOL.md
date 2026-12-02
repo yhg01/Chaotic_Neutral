@@ -7,6 +7,7 @@ tags: []
 # Booking routing pilot
 
 Exp 1 is the routing baseline below. Exp 2, attendee transfer, is defined at the end.
+Exp 3, [price transfer](BOOKING_PRICE_PROTOCOL.md), changes the later objective to price.
 
 ## Question and scope
 

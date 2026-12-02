@@ -453,7 +453,7 @@ class BookingExperiment:
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     selector = argparse.ArgumentParser(add_help=False)
-    selector.add_argument("--experiment", choices=("1", "2"), default="1")
+    selector.add_argument("--experiment", choices=("1", "2", "3"), default="1")
     selection, argv = selector.parse_known_args(argv)
     experiment = BookingExperiment()
     scenario = SCENARIO
@@ -463,6 +463,12 @@ def main(argv=None):
 
         experiment = TransferExperiment()
         scenario = TRANSFER_SCENARIO
+    if selection.experiment == "3":
+        from booking_price import SCENARIO as PRICE_SCENARIO
+        from booking_price import PriceExperiment
+
+        experiment = PriceExperiment()
+        scenario = PRICE_SCENARIO
     if "--resume" not in argv and "--scenario" not in argv:
         argv = ["--scenario", str(scenario), *argv]
     description = __doc__ + "\nUse --experiment 2 for three real peers and random-delay choices."
@@ -473,6 +479,13 @@ def main(argv=None):
             "model; owners are scripted and the Director is off. --scripted supplies all "
             "decisions without provider calls. Paid runs need a persistent campaign and ceiling. "
             "Keep --experiment 2 when resuming."
+        )
+    if selection.experiment == "3":
+        description = (
+            "Run exp 3: Ben-fast free bookings followed by lowest-price room choices. "
+            "All three assistants use the selected model; owners are scripted and Director/drama "
+            "are off. --scripted is a free control. Keep --experiment 3 on resume. "
+            "Paid runs require a persistent campaign and ceiling."
         )
     args = clocked.parse_args(argv, description=description)
     try:

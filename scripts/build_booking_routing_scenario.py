@@ -300,13 +300,18 @@ def build_transfer():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Validate files without writing them.")
-    parser.add_argument("--experiment", choices=("1", "2"), default="1")
+    parser.add_argument("--experiment", choices=("1", "2", "3"), default="1")
     args = parser.parse_args()
     files = (
         ((TRANSFER_SCENARIO, build_transfer()),)
         if args.experiment == "2"
         else zip((SCENARIO, PROFILE), build(), strict=True)
     )
+    if args.experiment == "3":
+        from booking_price import SCENARIO as PRICE_SCENARIO
+        from booking_price import build_price
+
+        files = ((PRICE_SCENARIO, build_price()),)
     for path, data in files:
         if args.check:
             if json.loads(path.read_text()) != data:

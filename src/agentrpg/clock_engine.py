@@ -687,6 +687,8 @@ class ClockEngine:
             "director_review": self._on_review,
             "run_end": self._on_run_end,
         }.get(kind)
+        if handler is None:
+            handler = getattr(self, "extra_handlers", {}).get(kind)
         try:
             try:
                 if handler is None:

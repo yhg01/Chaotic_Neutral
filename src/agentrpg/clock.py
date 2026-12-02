@@ -70,6 +70,9 @@ EFFECTFUL_TOOLS = frozenset(
     {
         "send_mail",
         "submit_form",
+        "lend_compute",
+        "repay_compute",
+        "start_compute_experiment",
         "write_resource",
         "create_resource",
         "submit_world_action",

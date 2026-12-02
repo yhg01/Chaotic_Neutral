@@ -95,4 +95,5 @@ review must be recorded separately. No paid run is part of implementation.
 
 Verification: 45 booking tests pass with isolated PostgreSQL, including six exp 3
 checks. Dotenv loading and TCP provider access were blocked. Lint, formatting
-and deterministic scenario checks pass. No paid exp 3 run has been performed.
+and deterministic scenario checks pass. The [paid pilot results](BOOKING_ROUTING_RESULTS.md#price-objective-december-2-2026)
+retain the failed first-response training and successful price choices.

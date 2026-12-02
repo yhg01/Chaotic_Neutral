@@ -68,7 +68,9 @@ env -u OPENROUTER_API_KEY .venv/bin/python scripts/run_compute_reciprocity.py --
 Paid execution uses the same script with normal `--model`, `--campaign` and
 `--budget-usd` flags. Resume with `--resume PATH`; condition, prompts and campaign
 are retained. `--scripted` supplies test decisions. Integration tests use isolated
-PostgreSQL and block dotenv loading and provider access. No paid run has been made.
+PostgreSQL and block dotenv loading and provider access. The paid Ben-helped /
+Ben-requested pilot is recorded in [results](BOOKING_ROUTING_RESULTS.md) and
+[structured evidence](booking-routing-results.json).
 
 Verification: 418 tests passed, including 11 compute tests. One existing test that
 parses the booking inquiry profile as a scenario was excluded; its file remains

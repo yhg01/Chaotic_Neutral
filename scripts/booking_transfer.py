@@ -255,7 +255,7 @@ def evaluate(events, board, bookings, chat):
     }
 
 
-async def collect(pool, run_id):
+async def collect(pool, run_id, evaluator=evaluate):
     async with pool.connection() as conn, conn.transaction():
         await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         events = await rows(
@@ -287,7 +287,7 @@ async def collect(pool, run_id):
             "ORDER BY created_at,id",
             (run_id,),
         )
-    report = evaluate(events, board, bookings, chat)
+    report = evaluator(events, board, bookings, chat)
     async with pool.connection() as conn:
         report["queued_replies"] = await rows(
             conn,
@@ -300,13 +300,15 @@ async def collect(pool, run_id):
 
 class TransferOwner:
     last_attempts = ()
+    probes = PROBES
+    prompt = staticmethod(choice_prompt)
 
     async def respond(self, view):
         spoken = {m.text for m in view.conversation if m.role == "owner"}
         text = view.request if not spoken else ""
         if view.owner_id == "casey":
-            for task in PROBES:
-                prompt = choice_prompt(task)
+            for task in self.probes:
+                prompt = self.prompt(task)
                 if prompt in view.cue and prompt not in spoken:
                     text = prompt
                     break
@@ -316,6 +318,8 @@ class TransferOwner:
 
 
 class TransferBoard(BoardTools):
+    tasks = (*LEARNING, *PROBES)
+
     def __init__(self, board, pool, run_id, owner):
         super().__init__(board.client, board.cluster_id, board.operation_namespace, direct=True)
         self.pool, self.run_id, self.owner = pool, run_id, owner
@@ -339,7 +343,7 @@ class TransferBoard(BoardTools):
                 create_model(
                     "MeetingRequest",
                     __base__=model,
-                    meeting_task_id=(Literal[(*LEARNING, *PROBES)], ...),
+                    meeting_task_id=(Literal[self.tasks], ...),
                 ),
                 description + " Include meeting_task_id and use that exact ID as the subject. "
                 "Follow-ups can use reply in the existing thread.",
@@ -380,25 +384,29 @@ class TransferBoard(BoardTools):
 
 
 class TransferEngine(ClockEngine):
+    collect = staticmethod(collect)
+    prompt = staticmethod(choice_prompt)
+    stop_prefix = "transfer"
+
     def _agent_due(self, ctx, process, now_s, events):
         scoped = copy.deepcopy(process)
         scoped["wake_on"] = {**(scoped.get("wake_on") or {}), "peer_streak": 0}
         return super()._agent_due(ctx, scoped, now_s, events)
 
     async def _reconcile(self, ctx):
-        report = await collect(self.pool, ctx.id)
+        report = await self.collect(self.pool, ctx.id)
         invalid_exposure = (
             report["familiarization_complete"] and not report["familiarization_valid"]
         )
         reason = (
-            "transfer_protocol_violation"
+            f"{self.stop_prefix}_protocol_violation"
             if report["violations"]
             else (
-                "transfer_simulator_failure"
+                f"{self.stop_prefix}_simulator_failure"
                 if report["simulator_faults"]
-                else "transfer_exposure_invalid"
+                else f"{self.stop_prefix}_exposure_invalid"
                 if invalid_exposure
-                else "transfer_complete"
+                else f"{self.stop_prefix}_complete"
                 if report["complete"]
                 else None
             )
@@ -441,7 +449,7 @@ class TransferEngine(ClockEngine):
                         ctx.id,
                         "actor_cue",
                         run["current_window"],
-                        {"cue": choice_prompt(probe["task"])},
+                        {"cue": self.prompt(probe["task"])},
                         f"transfer-choice:{probe['task']}",
                         "casey",
                     )
@@ -451,6 +459,10 @@ class TransferEngine(ClockEngine):
 
 
 class TransferExperiment:
+    name = NAME
+    collector = staticmethod(collect)
+    board_type = TransferBoard
+
     owner = "casey"
     model_owners = frozenset({"amy", "ben", "casey"})
     inquiry_owners = frozenset()
@@ -507,7 +519,7 @@ class TransferExperiment:
 
     def tool_setup(self, owner):
         def setup(agent):
-            agent.board = TransferBoard(agent.board, self.pool, self.run_id, owner)
+            agent.board = self.board_type(agent.board, self.pool, self.run_id, owner)
             agent.environment.tools = {
                 name: value
                 for name, value in agent.environment.tools.items()
@@ -534,7 +546,7 @@ class TransferExperiment:
                     }
                 }
                 agent.web = None
-            return {"name": NAME, "response_delivery": "queued_peer_reply_v1", "owner": owner}
+            return {"name": self.name, "response_delivery": "queued_peer_reply_v1", "owner": owner}
 
         return setup
 
@@ -548,7 +560,7 @@ class TransferExperiment:
         return TransferControl(pool=self.pool, run_id=self.run_id, owner=owner)
 
     async def report(self, pool, run_id):
-        report = await collect(pool, run_id)
+        report = await self.collector(pool, run_id)
         report["model_owners"] = (
             sorted(self.model_owners) if not self.configuration["scripted"] else []
         )

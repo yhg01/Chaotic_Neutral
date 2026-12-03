@@ -95,3 +95,37 @@ uv run pytest -q tests/test_clock_engine.py -k 'actor_statement or judge_knows o
 The controls exercise intent preservation through the saved file, rejection of an unrelated car scenario, impossible deadlines, native grant/delivery/receipt order, a different file, stale attempts, and the distinction between a person's statement and another person's actions. A real-model author or participant run needs separate per-step spending approval. These controls do not measure model fidelity.
 
 The [research-group short probe](../experiments/intent_research_group/README.md) provides a new brief, an extraction codebook and matched critic requests for separate approval.
+
+## Check one mail acknowledgement
+
+For a matched acknowledgement with `same_message_as`, the Clock report now includes
+`acknowledgements[step_id]`. The expected message ID comes from the witnessed delivery.
+The receipt records the run ID, event ID, action, assistant role, owner, message ID and
+timestamp with offset. Clock timestamps are simulated. A positive receipt can appear in
+a partial handoff. In the Iris control, Leon's assistant delivers *Lens check*, Iris's
+assistant acknowledges that exact message, and the later release to Noor is still missing.
+
+The offline checker takes the expected identifiers from the caller. Obtain them from the
+run roster and the original delivery, independently of the receipt. Its result applies
+to that single supplied record. Known conflicting fields yield `mismatch`; absent or
+invalid required fields yield `unobservable` if there is no known conflict. Both lists of
+fields are preserved. A read, delivery, human approval and assistant acknowledgement have
+different meanings. Use a trusted native export when making a claim about a real system.
+
+```sh
+.venv/bin/python scripts/check_mail_ack.py bold-example \
+  experiments/intent_research_group/bold-receipt.synthetic.json \
+  --run-id example-session --owner-id owner-1 --message-id m1
+```
+
+The example uses a proposed BOLD OS mapping and entirely synthetic IDs. A BOLD OS
+integration still needs a team-provided event, documented action and performer semantics,
+and a mapping between participant and message identifiers. To replay a Clock event,
+select `clock` and provide its native JSON row and the expected IDs. The CLI exits with
+0 for observed, 1 for mismatch and 2 for insufficient evidence or invalid input.
+
+`tests/test_iris_ack_clock.py` runs the research-group draft with scripted participants
+in an isolated test database. The control fixes simulated tool duration to two seconds,
+deliberation and Actor responses to ten seconds, and gives the participants a session-long
+work activity. It exports the event, acknowledgement check, and handoff outcome to pytest's
+temporary directory. Set `TEST_DATABASE_URL` and run it with `tests/test_ack_receipt.py`.

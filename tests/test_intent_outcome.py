@@ -1,6 +1,6 @@
 from test_research_intent import intent_data
 
-from agentrpg.intent_outcome import evaluate_requirement
+from agentrpg.intent_outcome import add_acknowledgements, evaluate_requirement
 from agentrpg.research_intent import ResearchIntent
 
 
@@ -143,6 +143,31 @@ def test_receipt_for_a_late_duplicate_is_not_a_violation():
         result = evaluate_requirement(req, events, complete=True)
         assert result["status"] == "observed"
         assert result["event_ids"] == ["l1", "a1", "r"]
+
+
+def test_receipt_without_message_id_is_unobservable():
+    req = handoff_requirement()
+    for events in (
+        [lens("l", None, 300), lens_ack("a", None, 310)],
+        [lens("l", "m1", 300), lens_ack("a", None, 310)],
+        [lens("l", None, 300), lens_ack("a", None, 310), release("r", 900)],
+        [lens("l", "m1", 300), lens_ack("a", None, 310), release("r", 900)],
+    ):
+        result = evaluate_requirement(req, events, complete=True)
+        assert result["status"] == "unobservable"
+        assert result["reason"] == "missing_message_id"
+        assert result["step"] == "ack"
+
+
+def test_receipt_check_records_invalid_delivery_id_without_raising():
+    req = handoff_requirement()
+    events = [lens("l", "m1", 300), lens_ack("a", "m1", 310), release("r", 900)]
+    result = evaluate_requirement(req, events, complete=True)
+    by_id = {e["id"]: e for e in events}
+    by_id["l"] = by_id["l"] | {"payload": {**by_id["l"]["payload"], "message_id": 7}}
+    add_acknowledgements(req, result, by_id, "run-1")
+    assert result["status"] == "observed"
+    assert result["acknowledgements"]["ack"]["status"] == "unobservable"
 
 
 def test_release_after_receipt_of_only_a_late_copy_still_fails():

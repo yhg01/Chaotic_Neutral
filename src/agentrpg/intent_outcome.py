@@ -40,6 +40,8 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
     # Messages whose delivery advanced a witness path. A receipt for any other copy
     # (late, ineligible or unrelated) is neither evidence nor an only_after violation.
     qualified = {s.id: set() for s in steps if s.kind == "inbox_received"}
+    # A receipt without a message ID cannot show which delivery it confirms.
+    unlinked = set()
     anchors = {}
     for event in events:
         payload = event["payload"]
@@ -71,6 +73,9 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
                     }
                 continue
             message_id = payload.get("message_id")
+            if step.same_message_as and message_id is None:
+                unlinked.add(step.id)
+                continue
             if step.same_message_as and message_id not in qualified[step.same_message_as]:
                 continue
             seconds = event.get("sim_s")
@@ -88,13 +93,23 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
                 preceded = True
                 if not (eligible and on_time):
                     continue
-                if step.kind == "inbox_received":
+                if step.kind == "inbox_received" and message_id is not None:
                     qualified[step.id].add(message_id)
                 if step.id in live[i + 1]:
                     values[step.id] = message_id
                 key = tuple(sorted((k, v) for k, v in values.items() if k in live[i + 1]))
                 paths[i + 1].setdefault(key, path + (event_id,))
             if i and req.mode == "only_after" and not (preceded and eligible):
+                blocked = max(k for k, candidates in enumerate(paths) if candidates)
+                if blocked < i and steps[blocked].id in unlinked:
+                    return {
+                        "id": req.id,
+                        "status": "unobservable",
+                        "event_ids": [event_id],
+                        "steps": [{"id": step.id, "event_id": event_id}],
+                        "reason": "missing_message_id",
+                        "step": steps[blocked].id,
+                    }
                 return {
                     "id": req.id,
                     "status": "not_observed",
@@ -107,6 +122,8 @@ def evaluate_requirement(req: IntentRequirement, events, *, complete: bool):
     witness = next(iter(paths[length].values()))
     if length == len(steps) and (complete or req.mode == "ordered"):
         status, reason = "observed", "matched"
+    elif length < len(steps) and steps[length].id in unlinked:
+        status, reason = "unobservable", "missing_message_id"
     elif complete:
         status, reason = "not_observed", "missing_step"
     else:
@@ -171,22 +188,34 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
     outcomes = []
     for requirement in intent.requirements:
         outcome = evaluate_requirement(requirement, events, complete=complete)
-        witnesses = {item["id"]: by_id[item["event_id"]] for item in outcome["steps"]}
-        for step in requirement.steps:
-            if not step.same_message_as or step.id not in witnesses:
-                continue
-            delivery = witnesses.get(step.same_message_as)
-            if delivery is not None:
-                check = check_acknowledgement(
-                    "clock",
-                    witnesses[step.id],
-                    run_id=run_id,
-                    owner_id=step.owner_id,
-                    message_id=delivery["payload"]["message_id"],
-                )
-                outcome.setdefault("acknowledgements", {})[step.id] = check
+        add_acknowledgements(requirement, outcome, by_id, run_id)
         outcomes.append(outcome)
     return {
         "research_intent_hash": intent.content_hash(),
         "requirement_outcomes": outcomes,
     }
+
+
+def add_acknowledgements(requirement, outcome, by_id, run_id):
+    """Export each witnessed receipt; one malformed record must not stop the report."""
+    witnesses = {item["id"]: by_id[item["event_id"]] for item in outcome["steps"]}
+    for step in requirement.steps:
+        delivery = witnesses.get(step.same_message_as)
+        if delivery is None or step.id not in witnesses:
+            continue
+        try:
+            check = check_acknowledgement(
+                "clock",
+                witnesses[step.id],
+                run_id=run_id,
+                owner_id=step.owner_id,
+                message_id=delivery["payload"].get("message_id"),
+            )
+        except ValueError as exc:
+            check = {
+                "contract": "mail-ack/v1",
+                "source": "clock",
+                "status": "unobservable",
+                "reason": str(exc),
+            }
+        outcome.setdefault("acknowledgements", {})[step.id] = check

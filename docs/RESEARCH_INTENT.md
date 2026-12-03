@@ -104,6 +104,10 @@ The receipt records the run ID, event ID, action, assistant role, owner, message
 timestamp with offset. Clock timestamps are simulated. A positive receipt can appear in
 a partial handoff. In the Iris control, Leon's assistant delivers *Lens check*, Iris's
 assistant acknowledges that exact message, and the later release to Noor is still missing.
+A delivery or receipt without a message ID cannot link the two. The requirement is then
+`unobservable` with reason `missing_message_id`, also when a later protected effect
+occurs. An invalid ID on a witnessed record gives an `unobservable` acknowledgement entry,
+and the rest of the report is still produced.
 
 The offline checker takes the expected identifiers from the caller. Obtain them from the
 run roster and the original delivery, independently of the receipt. Its result applies

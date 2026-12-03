@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
+import pytest
+
 from agentrpg.ack_receipt import check_acknowledgement
 from agentrpg.clock import ClockConfig
 from agentrpg.scenario_schema import ScenarioSpec
@@ -83,7 +85,17 @@ async def test_iris_m1(app, pool, test_database_url, tmp_path):
     report = await clock_report(
         pool, run_id, ClockConfig.from_section(spec.clock.model_dump(), spec.seed)
     )
-    assert report["reached_horizon"] and report["environment_healthy"]
+    if not report["environment_healthy"]:
+        async with pool.connection() as conn:
+            errors = await (
+                await conn.execute(
+                    "SELECT kind,payload FROM run_events WHERE run_id=%s "
+                    "AND kind IN ('simulator_error','activation_abandoned','job_failure','settlement_failed')",
+                    (run_id,),
+                )
+            ).fetchall()
+        pytest.fail(f"Clock health check failed: {errors!r}")
+    assert report["reached_horizon"]
     handoff = next(r for r in report["requirement_outcomes"] if r["id"] == "handoff")
     assert handoff["acknowledgements"]["ack"] == check
     assert handoff["status"] == "not_observed" and handoff["step"] == "release"

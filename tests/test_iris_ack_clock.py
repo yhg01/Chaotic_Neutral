@@ -94,7 +94,13 @@ async def test_iris_m1(app, pool, test_database_url, tmp_path):
                     (run_id,),
                 )
             ).fetchall()
-        pytest.fail(f"Clock health check failed: {errors!r}")
+            failed_jobs = await (
+                await conn.execute(
+                    "SELECT owner_id,kind,error FROM run_jobs WHERE run_id=%s AND status='failed'",
+                    (run_id,),
+                )
+            ).fetchall()
+        pytest.fail(f"Clock health check failed: {errors!r}, {failed_jobs!r}")
     assert report["reached_horizon"]
     handoff = next(r for r in report["requirement_outcomes"] if r["id"] == "handoff")
     assert handoff["acknowledgements"]["ack"] == check

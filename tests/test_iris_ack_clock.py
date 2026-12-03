@@ -53,7 +53,16 @@ async def test_iris_m1(app, pool, test_database_url, tmp_path):
         ),
         "owner-3": ScriptModel(),
     }
-    actors = {o.id: ScriptedOwner([{"kind": "reply", "text": o.request}]) for o in spec.owners}
+    session_work = {
+        "description": "Work on the camera session.",
+        "minutes": 45,
+        "reachable": True,
+        "category": "work",
+    }
+    actors = {
+        o.id: ScriptedOwner([{"kind": "reply", "text": o.request, "next_action": session_work}])
+        for o in spec.owners
+    }
     async with clocked_run(app, test_database_url, spec, models, actors) as (engine, created, _, _):
         run_id = UUID(created["run_id"])
         assert (await engine.run(run_id))["status"] == "completed"

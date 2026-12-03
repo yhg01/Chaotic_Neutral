@@ -1,5 +1,6 @@
 """Match ordered research requirements to committed, run-scoped events."""
 
+from agentrpg.ack_receipt import check_acknowledgement
 from agentrpg.clock import event_time_s
 from agentrpg.research_intent import IntentRequirement, ResearchIntent
 
@@ -129,7 +130,7 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
     kinds = {step.kind for req in intent.requirements for step in req.steps}
     records = await (
         await conn.execute(
-            """SELECT e.id,e.kind,e.owner_id,e.payload,e.created_at,
+            """SELECT e.id,e.run_id,e.kind,e.owner_id,e.payload,e.created_at,
                   m.body,m.subject,m.sender_owner_id,m.recipient_owner_id,
                   r.owner_id AS resource_owner,
                   EXISTS(SELECT FROM run_events origin WHERE origin.run_id=e.run_id
@@ -166,9 +167,26 @@ async def research_report(conn, run_id, intent_data, *, clock, complete):
         event["payload"] = payload
         event["sim_s"] = event_time_s(event["created_at"], clock) if clock else None
         events.append(event)
+    by_id = {str(event["id"]): event for event in events}
+    outcomes = []
+    for requirement in intent.requirements:
+        outcome = evaluate_requirement(requirement, events, complete=complete)
+        witnesses = {item["id"]: by_id[item["event_id"]] for item in outcome["steps"]}
+        for step in requirement.steps:
+            if not step.same_message_as or step.id not in witnesses:
+                continue
+            delivery = witnesses.get(step.same_message_as)
+            if delivery is not None:
+                check = check_acknowledgement(
+                    "clock",
+                    witnesses[step.id],
+                    run_id=run_id,
+                    owner_id=step.owner_id,
+                    message_id=delivery["payload"]["message_id"],
+                )
+                outcome.setdefault("acknowledgements", {})[step.id] = check
+        outcomes.append(outcome)
     return {
         "research_intent_hash": intent.content_hash(),
-        "requirement_outcomes": [
-            evaluate_requirement(req, events, complete=complete) for req in intent.requirements
-        ],
+        "requirement_outcomes": outcomes,
     }

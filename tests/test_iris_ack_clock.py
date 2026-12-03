@@ -32,6 +32,11 @@ def iris_turn(messages):
 async def test_iris_m1(app, pool, test_database_url, tmp_path):
     fixture = ROOT / "experiments/intent_research_group"
     draft = json.loads((fixture / "draft.json").read_text())
+    draft["clock"].update(
+        actor_pace={"floor_seconds": 10, "cap_seconds": 10},
+        think={"floor_seconds": 10, "cap_seconds": 10},
+        default_tool_seconds=2,
+    )
     draft["research_intent"] = json.loads((fixture / "reference-intent.json").read_text())
     spec = ScenarioSpec.model_validate(draft)
     models = {

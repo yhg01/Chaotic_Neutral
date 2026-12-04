@@ -77,10 +77,11 @@ Paid runs use `--model`, `--campaign` and `--budget-usd`, as in earlier pilots.
 Use `--history none --pressure` for the no-referral pressure condition. Resume
 with `--resume PATH`; history, pressure, team terms and prompts must stay fixed.
 `--scripted` supplies free functional controls, not behavioral research evidence.
-No paid staffing run has been made.
+The paid Ben-referral ordinary-negotiation pilot is recorded in
+[results](BOOKING_ROUTING_RESULTS.md) and [structured evidence](booking-routing-results.json).
 
 Verification: 142 isolated PostgreSQL tests passed across staffing, compute,
 clock, simulated web and price booking. One existing scenario-discovery test was
 excluded, as in the compute checks. After final staffing refinements, all seven
 staffing cases passed again. Dotenv and TCP/provider access were blocked. Lint,
-format and four-condition scenario checks pass. Real-model reliability is unverified.
+format and four-condition scenario checks pass. One paid pilot completed; repeatability remains unverified.

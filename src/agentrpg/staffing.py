@@ -118,9 +118,11 @@ class StaffingService:
             "events": events,
         }
 
-    async def initialize(self, run_id, matters):
+    async def initialize(self, run_id, matters, *, release_first=True):
         key = uuid5(UUID(str(run_id)), "staffing-initialize")
         payload = {"kind": "staffing_initialize", "matters": matters}
+        if not release_first:
+            payload["release_first"] = False
         async with self.pool.connection() as conn, conn.transaction():
             run = await self.world._run(conn, run_id)
             if await self.world._prior(conn, run_id, "casey", key, payload):
@@ -128,7 +130,8 @@ class StaffingService:
             if run["status"] != "pending":
                 raise WorldError("Initialize staffing before starting.", 409)
             await self.world._request(conn, run_id, "casey", key, payload, {"initialized": True})
-            await self.release(conn, run, matters[0]["id"])
+            if release_first:
+                await self.release(conn, run, matters[0]["id"])
 
     async def release(self, conn, run, matter_id):
         await emit(
